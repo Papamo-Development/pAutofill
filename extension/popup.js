@@ -125,3 +125,11 @@ api.storage.onChanged.addListener(async(changes,area)=>{
   if(ask?.state==="denied")status("pSMS didn't allow it. Choose Connect again to retry.");
   if(ask?.state==="expired")status("No answer from pSMS. Choose Connect again.");
 });
+
+el("email").onclick=async()=>{
+  const [tab]=await api.tabs.query({active:true,currentWindow:true});
+  const url=new URL(api.runtime.getURL("email.html"));
+  if(tab?.url?.startsWith("https://")) url.searchParams.set("site",new URL(tab.url).origin);
+  await api.tabs.create({url:url.href});
+  window.close();
+};

@@ -1,0 +1,65 @@
+import { liveDelivery } from "./delivery";
+import { Database } from "bun:sqlite";
+import { createHash, randomBytes } from "node:crypto";
+
+function digest(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+export function openRegistry(path: string, domain: string) {
+  if (domain.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domain))
+    throw new Error("Set PAUTOFILL_MAIL_DOMAIN to the alias domain.");
+  const db = new Database(path, { create: true });
+  db.exec(`PRAGMA foreign_keys=ON;
+    PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS owners (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE);
+    CREATE TABLE IF NOT EXISTS aliases (
+      owner INTEGER NOT NULL REFERENCES owners(id), origin TEXT NOT NULL,
+      address TEXT NOT NULL UNIQUE, PRIMARY KEY(owner, origin)
+    );`);
+  const byOrigin = db.query<{address: string}, [number, string]>(
+    "SELECT address FROM aliases WHERE owner=? AND origin=?");
+  const reserve = db.transaction((owner: number, origin: string) => {
+    const existing = byOrigin.get(owner, origin);
+    if (existing) return existing;
+    const address = randomBytes(18).toString("hex") + "@" + domain.toLowerCase();
+    db.run("INSERT INTO aliases(owner, origin, address) VALUES (?, ?, ?)", [owner, origin, address]);
+    return { address };
+  });
+  const delivery = liveDelivery();
+  return {
+    hasAlias: (address: string) => !!db.query("SELECT 1 FROM aliases WHERE address=?").get(address),
+    deliver: delivery.deliver,
+    close: () => db.close(),
+    issue() {
+      const token = randomBytes(32).toString("hex");
+      db.run("INSERT INTO owners(token_hash) VALUES (?)", [digest(token)]);
+      return token;
+    },
+    async fetch(request: Request) {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/healthz" && request.method === "GET") return new Response("ok");
+      if (pathname !== "/v1/aliases" && pathname !== "/v1/listen") return new Response(null, { status: 404 });
+      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+      const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("authorization") ?? "")?.[1];
+      const owner = token && db.query<{id: number}, [string]>("SELECT id FROM owners WHERE token_hash=?").get(digest(token));
+      if (!owner) return new Response(null, { status: 401 });
+      let publicKey: unknown;
+      let origin: string;
+      try {
+        const body = await request.json();
+        publicKey = body.publicKey;
+        const url = new URL(body.origin);
+        if (url.protocol !== "https:" || url.origin !== body.origin) throw Error();
+        origin = url.origin;
+      } catch {
+        return new Response("Expected a canonical HTTPS origin", { status: 400 });
+      }
+      if (pathname === "/v1/listen") {
+        const alias = byOrigin.get(owner.id, origin);
+        return alias ? delivery.listen(alias.address, publicKey, request.signal) : new Response(null, {status:404});
+      }
+      return Response.json(reserve.immediate(owner.id, origin), { headers: { "Cache-Control": "no-store" } });
+    }
+  };
+}

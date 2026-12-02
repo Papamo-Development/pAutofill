@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+case "${RENEWED_LINEAGE:-}" in
+    /etc/letsencrypt/live/na.sms.papamo.dev) systemctl restart pautofill ;;
+    /etc/letsencrypt/live/autofill.papamo.dev) nginx -t && systemctl reload nginx ;;
+esac

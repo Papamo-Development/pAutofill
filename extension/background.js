@@ -18,7 +18,7 @@ async function authorizedPair(sender) {
   if (pair?.server !== server || !pair?.key || !pair?.token) return null;
   return {site, server, pair, unbound: true};
 }
-async function suggest(sender) {
+async function smsSuggestion(sender) {
   const allowed = await authorizedPair(sender);
   if (!allowed) return null;
   const {site, server, pair, unbound} = allowed;
@@ -39,7 +39,20 @@ async function suggest(sender) {
   const current = await authorizedPair(sender);
   return current?.pair.token === pair.token && current.server === server && (best.verified || current.unbound) ? best : null;
 }
+async function suggest(sender) {
+  if (sender.frameId !== 0 || !sender.tab?.active || !sender.url?.startsWith("https://")) return null;
+  const origin = new URL(sender.url).origin;
+  const {blockedSites=[]} = await api.storage.local.get("blockedSites");
+  if (blockedSites.includes(origin)) return null;
+  const email = await api.runtime.sendMessage({type:"email:read",origin}).catch(()=>null);
+  return email?.expires > Date.now() ? email : smsSuggestion(sender);
+}
 api.runtime.onMessage.addListener((msg,sender,respond)=>{
+  if (msg?.type === "email:arrival" && sender.url?.split("?")[0] === api.runtime.getURL("email.html")) {
+    api.tabs.query({active:true}).then(tabs => Promise.all(tabs.filter(tab => tab.url?.startsWith(msg.origin+"/"))
+      .map(tab => api.tabs.sendMessage(tab.id,{type:"email:refresh"}).catch(()=>{})))).catch(()=>{});
+    return false;
+  }
   if(msg?.type !== "psms:suggest") return false;
   suggest(sender).then(respond,()=>respond(null));
   return true;

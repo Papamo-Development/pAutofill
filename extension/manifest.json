@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "pSMS Autofill",
-  "version": "0.4.1",
-  "description": "Fill a verification code from your own encrypted pSMS inbox.",
+  "name": "pAutofill",
+  "version": "0.6.0",
+  "description": "Fill verification codes from your email alias or pSMS inbox.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "pSMS Autofill"
+    "default_title": "pAutofill"
   },
   "permissions": [
     "activeTab",

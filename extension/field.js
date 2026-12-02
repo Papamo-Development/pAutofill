@@ -120,6 +120,8 @@
     root.append(button);document.documentElement.append(host);position();
     expiresTimer=setTimeout(clear,Math.max(0,data.expires-Date.now()));
   }
+  let refreshEmail;
+  api.runtime.onMessage.addListener(msg=>{if(msg?.type==="email:refresh")refreshEmail?.()});
   function focus(el){
     if(el===host || filling)return;
     clear();
@@ -159,6 +161,7 @@
         });
       } catch { if(current===generation)retry=setTimeout(subscribe,60000); }
     }
+    refreshEmail=check;
     void check(); poll(); subscribe();
   }
   // Fields closed with Escape stay closed until you focus them yourself.
