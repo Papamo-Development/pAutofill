@@ -7,7 +7,7 @@
 #gmail-dialog h2 { font-size:24px; }
 #gmail-dialog #confirm { display:inline-block; background:#c9f663; color:#172620; font-weight:650; text-decoration:none; padding:8px 13px; border-radius:5px; margin:0 6px 0 0; }
 
-#steps:has(> li:nth-child(5)) {grid-template-columns:repeat(5,1fr)}
+#steps {grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:minmax(0,1fr)}
 
 .setup-actions {
   display: flex;
@@ -17,3 +17,10 @@
 }
 #setup-account { margin: 0; }
 #setup-account .setup-actions { margin-top: 12px; }
+
+.otp-field { position:relative; max-width:21rem; margin-bottom:1rem; }
+.otp-field input { position:absolute; inset:0; height:100%; opacity:0; }
+.otp-digits { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:clamp(4px,1vw,8px); pointer-events:none; }
+.otp-digits span { display:grid; place-items:center; height:clamp(42px,10vw,54px); border:1px solid #aab6a8; border-radius:7px; font:600 24px/1 ui-monospace,monospace; }
+.otp-field:focus-within span.active { outline:2px solid #337457; outline-offset:1px; }
+#sent-to { overflow-wrap:anywhere; }

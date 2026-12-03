@@ -25,21 +25,21 @@ test("only the returned test for this alias can complete verification",async()=>
   expect(verify.returned(alias,body.text.match(/\d{6}/)[0],testSender)).toBeUndefined();
 });
 
-test("two inboxes can verify the same alias in sequence",async()=>{
-  let code="", time=1000;
+test("a verified Gmail inbox can be followed immediately by Outlook",async()=>{
+  let code="";
   const send=async (_url,options)=>{
     code=JSON.parse(options.body).text.match(/\d{6}/)[0];
     return new Response(null,{status:201});
   };
-  const verify=setupVerification("test",send as typeof fetch,()=>time);
+  const verify=setupVerification("test",send as typeof fetch,()=>1000);
   const alias="account@alias.example";
-  for(const inbox of ["first@example.org","second@example.org"]){
+  for(const inbox of ["first@gmail.com","second@outlook.com"]){
     expect(await verify.start(alias,inbox)).toBe(202);
     const forwarded=await readEvent(Buffer.from("From: "+inbox+"\r\nSubject: FW: "+testSubject+"\r\n\r\nYour pAutofill setup code is "+code));
     expect(forwarded?.kind).toBe("setup-code");
     expect(verify.returned(alias,code,"another@example.org")).toBeUndefined();
     const proof=verify.returned(alias,forwarded!.value,forwarded!.sender);
     expect(verify.complete(alias,proof)).toBe(inbox);
-    time+=61000;
+    expect(await verify.start(alias,inbox)).toBe(429);
   }
 });

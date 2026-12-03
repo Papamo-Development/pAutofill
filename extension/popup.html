@@ -20,23 +20,29 @@
     </section>
 </div>
     <div id="auth-pane" class="panel" role="tabpanel" aria-labelledby="tab-auth" hidden>
-      <h2>Authenticator accounts</h2><div id="auth-list"></div>
-      <form id="auth-form">
+      <div class="auth-heading"><h2>Authenticator</h2><button id="auth-add" aria-label="Add authenticator" title="Add authenticator">+</button></div><ul id="auth-list"></ul>
+      <form id="auth-form" hidden>
+        <div class="auth-fields">
         <label>Title<input id="auth-title" maxlength="120" placeholder="e.g. Work account"></label>
-        <label>Setup key or otpauth link<input id="auth-secret" type="password" autocomplete="off" spellcheck="false"></label>
-        <label>Or upload a QR image<input id="qr" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <label>Setup key or authenticator link<input id="auth-secret" type="password" autocomplete="off" spellcheck="false"></label>
+        <label>Or import QR images or a backup<input id="qr" type="file" multiple accept="image/png,image/jpeg,image/webp,.json,.2fas,.txt,.csv,.1pux"></label>
         <div id="auth-sites"></div>
-        <button class="primary">Add authenticator</button>
+        <label class="export-choice"><input type="checkbox" id="allow-export">Allow future export of these accounts</label>
+        </div>
+        <div class="auth-footer"><p id="import-error" role="alert"></p>
+          <div class="form-actions"><button class="primary">Add authenticator</button><button type="button" id="auth-cancel">Cancel</button></div>
+        </div>
       </form><p id="auth-status" role="status"></p>
     </div>
     <div id="settings-pane" role="tabpanel" aria-labelledby="tab-settings" hidden>
-    <button id="copy-alias" class="quiet" hidden>Copy email alias</button>
-    <button id="manage-inboxes" class="quiet" hidden>Manage email inboxes</button>
-    <button id="account-logout" class="quiet" hidden>Log out of Papamo</button>
-    <section class="email" id="email-section">
-      <h2>SMS &amp; email codes</h2>
-      <p>Connect both with your Papamo account.</p>
-      <button id="email" class="primary">Open pAutofill setup <span aria-hidden="true">→</span></button>
+    <section class="panel settings-rows"><h2>Account settings</h2>
+      <ul class="settings-list">
+        <li id="email-section"><button class="choice" id="email"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#external-link"></use></svg>Continue setup</button></li>
+        <li><button class="choice" id="copy-alias" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#copy"></use></svg>Copy email alias</button></li>
+        <li><button class="choice" id="manage-inboxes" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#mail"></use></svg>Manage email inboxes</button></li>
+        <li><button class="choice" id="export-auth" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#download"></use></svg>Export authenticators</button></li>
+        <li><button class="choice" id="account-logout" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#logout"></use></svg>Log out of Papamo</button></li>
+      </ul>
     </section>
     <section class="panel" id="signed-out">
       <h2>Self-hosted SMS</h2>
@@ -66,6 +72,6 @@
     <button role="tab" id="tab-auth" aria-controls="auth-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#shield-check"></use></svg>Authenticator</button>
     <button role="tab" id="tab-settings" aria-controls="settings-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#settings"></use></svg>Settings</button>
   </nav>
-  <script src="recent.js"></script><script src="match.js"></script><script src="jsQR.js"></script><script src="totp.js"></script><script src="actions.js"></script><script src="popup.js"></script>
+  <script src="recent.js"></script><script src="match.js"></script><script src="jsQR.js"></script><script src="totp.js"></script><script src="fflate.js"></script><script src="import-totp.js"></script><script src="actions.js"></script><script src="popup.js"></script>
 </body>
 </html>

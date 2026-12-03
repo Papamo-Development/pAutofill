@@ -51,6 +51,9 @@ export function setupVerification(key: string, send = fetch, now = Date.now) {
       const item = pending.get(alias);
       if (!item || item.expires <= now() || proof !== item.proof) return false;
       pending.delete(alias);
+      // A verified inbox can be followed immediately by a different inbox.
+      // Its recipient cooldown still applies across aliases.
+      cooldown.delete(alias);
       return item.recipient;
     }
   };

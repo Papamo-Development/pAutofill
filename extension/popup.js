@@ -12,7 +12,7 @@ function show(pair){
   el("signed-out").hidden=connected||custom;
   el("custom").hidden=connected||!custom;
   const verified=popupAccount && pair?.subject===popupAccount.subject && localStorage.getItem("emailVerifiedFor")===popupAccount.subject;
-  el("copy-alias").hidden=!popupAccount;
+  el("copy-alias").hidden=!popupAccount;el("export-auth").hidden=!popupAccount;
   el("email-section").hidden=!!verified || (custom&&!connected);
   el("manage-inboxes").hidden=!verified;
   el("account-logout").hidden=!popupAccount;
@@ -304,29 +304,86 @@ async function authOwner() {
   const {autofillAccount}=await api.storage.session.get("autofillAccount");
   return autofillAccount?.expires>Date.now()?autofillAccount.subject:null;
 }
-async function showAuthenticator() {
-  const owner=await authOwner();
-  const list=el("auth-list");list.replaceChildren();
-  el("auth-form").hidden=!owner;
-  el("auth-status").textContent=owner?"":"Sign in with Papamo in Settings to add an authenticator.";
-  if(!owner)return;
+let authRender=0, authTimer;
+function actionIcon(icon,label) {
+  const button=document.createElement("button");
+  button.type="button";button.title=label;button.setAttribute("aria-label",label);
+  button.append(popupIcon(icon));return button;
+}
+let suggestedTitle="";
+el("auth-secret").addEventListener("input",()=>{
+  const title=el("auth-title");
+  let label="";
+  try {
+    const link=new URL(el("auth-secret").value.trim());
+    if(link.protocol==="otpauth:" && link.host==="totp") {
+      label=decodeURIComponent(link.pathname.slice(1)).trim().replace(/:\s*/,": ").slice(0,title.maxLength);
+    }
+  } catch { /* A partial link has no title yet. */ }
+  if(!title.value || title.value===suggestedTitle) title.value=label;
+  suggestedTitle=label;
+});
+el("auth-add").onclick=()=>{
+  el("import-error").textContent="";
+  authRender++;clearTimeout(authTimer);el("auth-list").hidden=true;el("auth-form").hidden=false;
+  el("auth-add").hidden=true;el("auth-status").textContent="";
   if(!el("auth-sites").children.length) el("auth-sites").append(siteEditor([tabOrigin()]));
-  for(const entry of await authenticator.list(owner)) {
-    const section=document.createElement("section"),name=document.createElement("input"),links=siteEditor(entry.sites);
-    const title=document.createElement("label");title.textContent="Title";title.append(name);
-    name.value=entry.name;name.maxLength=120;
-    const save=document.createElement("button"),copy=document.createElement("button"),remove=document.createElement("button");
-    save.textContent="Save changes";copy.textContent="Copy code";remove.textContent="Remove";
-    save.onclick=async()=>{try{
-      const sites=sitesFrom(links);
+  el("auth-title").focus();
+};
+el("auth-cancel").onclick=()=>{el("auth-form").reset();el("auth-sites").replaceChildren();void showAuthenticator();};
+async function showAuthenticator() {
+  const generation=++authRender;clearTimeout(authTimer);
+  const owner=await authOwner();
+  if(generation!==authRender)return;
+  const list=el("auth-list");list.replaceChildren();list.hidden=false;
+  el("auth-form").hidden=true;el("auth-add").hidden=!owner;
+  el("auth-status").textContent=owner?"":"Sign in to add an authenticator.";
+  if(!owner)return;
+  const entries=await authenticator.list(owner);
+  if(generation!==authRender)return;
+  if(!entries.length){el("auth-status").textContent="No authenticators yet.";return;}
+  const codes=[];
+  for(const entry of entries.sort((a,b)=>a.name.localeCompare(b.name))) {
+    const row=document.createElement("li"),info=document.createElement("div");
+    const title=document.createElement("small"),value=document.createElement("strong");
+    title.textContent=entry.name;info.append(title,value);codes.push({entry,value});
+    const copy=actionIcon("copy","Copy code for "+entry.name), edit=actionIcon("edit","Edit "+entry.name);
+    copy.onclick=async()=>{try{
       if(await authOwner()!==owner)return;
-      if(!name.value.trim()){name.focus();return;}
-      await authenticator.save({...entry,name:name.value.trim(),sites});el("auth-status").textContent="Changes saved.";
-    }catch{el("auth-status").textContent="Enter one HTTPS site per row.";}};
-    copy.onclick=async()=>{if(await authOwner()===owner){await navigator.clipboard.writeText((await authenticator.generate(entry)).code);el("auth-status").textContent="Code copied.";}};
-    remove.onclick=async()=>{if(confirm("Remove this authenticator from this browser?") && await authOwner()===owner){await authenticator.remove(entry.id);await showAuthenticator();}};
-    section.append(title,links,save,copy,remove);list.append(section);
+      await navigator.clipboard.writeText((await authenticator.generate(entry)).code);
+      el("auth-status").textContent="Code copied.";
+    }catch{el("auth-status").textContent="Could not copy code.";}};
+    edit.onclick=()=>{
+      ++authRender;clearTimeout(authTimer);list.replaceChildren();el("auth-add").hidden=true;
+      const form=document.createElement("form"),name=document.createElement("input"),label=document.createElement("label");
+      label.textContent="Title";name.value=entry.name;name.required=true;name.maxLength=120;label.append(name);
+      const links=siteEditor(entry.sites),actions=document.createElement("div");
+      actions.className="form-actions";
+      for(const text of ["Save","Cancel","Remove"]){
+        const button=document.createElement("button");button.textContent=text;button.type=text==="Save"?"submit":"button";
+        if(text==="Cancel")button.onclick=showAuthenticator;
+        if(text==="Remove")button.onclick=async()=>{if(await authOwner()===owner && confirm("Remove this authenticator?")){await authenticator.remove(entry.id);await showAuthenticator();}};
+        actions.append(button);
+      }
+      form.append(label,links,actions);const item=document.createElement("li");item.append(form);list.append(item);name.focus();
+      form.onsubmit=async event=>{event.preventDefault();try{
+        if(await authOwner()!==owner || !name.value.trim())return;
+        await authenticator.save({...entry,name:name.value.trim(),sites:sitesFrom(links)});await showAuthenticator();
+      }catch{el("auth-status").textContent="Check the title and site addresses.";}};
+    };
+    row.append(info,copy,edit);list.append(row);
   }
+  async function refresh(){
+    if(generation!==authRender || el("auth-pane").hidden)return;
+    if(await authOwner()!==owner){await showAuthenticator();return;}
+    const now=Date.now();
+    let expires=Infinity;
+    for(const {entry,value} of codes){
+      const result=await authenticator.generate(entry,now);value.textContent=result.code;expires=Math.min(expires,result.expires);
+    }
+    if(generation===authRender) authTimer=setTimeout(refresh,Math.max(1,expires-Date.now()));
+  }
+  await refresh();
 }
 async function readQr(file) {
   const image=await createImageBitmap(file);
@@ -336,27 +393,75 @@ async function readQr(file) {
     const ctx=canvas.getContext("2d");ctx.drawImage(image,0,0,canvas.width,canvas.height);image.close();
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
     const result=jsQR(pixels.data,pixels.width,pixels.height);
-    if(!result)throw Error();
+    if(!result)throw new AuthenticatorInputError("No QR code found. Choose a clear image of the entire QR code.");
     return result.data;
 }
 el("auth-form").onsubmit=async event=>{
   event.preventDefault();
-  const owner=await authOwner(), file=el("qr").files[0], text=el("auth-secret").value.trim();
-  if(!owner)return;
-  if(Boolean(file)===Boolean(text)){el("auth-status").textContent="Paste a setup key or link, or choose one QR image.";return;}
-  if(file && file.size>8*1024*1024){el("auth-status").textContent="Choose a QR image under 8 MB.";return;}
   const button=event.currentTarget.querySelector(".primary");
+  const owner=await authOwner(), files=Array.from(el("qr").files), text=el("auth-secret").value.trim();
+  const error=el("import-error");
+  error.textContent="";
+  if(!owner){error.textContent="Sign in again to add an authenticator.";return;}
+  if(Boolean(files.length)===Boolean(text)){error.textContent=text?"Choose either pasted text or import files.":"Paste a setup key or link, or choose a file.";return;}
+  if(files.reduce((n,file)=>n+file.size,0)>32*1024*1024 || files.some(file=>file.size>8*1024*1024)){error.textContent="Use files under 8 MB each and 32 MB total.";return;}
+  if(button.disabled)return;
   button.disabled=true;
+  let fallback="Enter a valid HTTPS site address.";
   try {
     const sites=sitesFrom(el("auth-sites"));
     const title=el("auth-title").value.trim();
-    const entry=await authenticator.parseInput(file ? await readQr(file) : text,title || (sites.length ? new URL(sites[0]).hostname : "Authenticator"));
+    const inputs=[];
+    for(const file of files){
+      fallback="Could not read the selected file. Choose a valid QR image or decrypted backup.";
+      if(/\.1pux$/i.test(file.name)) inputs.push(await read1Password(file));
+      else if(/\.(json|2fas|txt|csv)$/i.test(file.name)) inputs.push(await file.text());
+      else inputs.push(await readQr(file));
+    }
+    if(text) inputs.push(text);
+    const entries=[], parts=[];
+    let skipped=0;
+    for(const input of inputs){
+      fallback=files.length?"The backup contains invalid or unsupported data.":"Check that the full authenticator link was pasted.";
+      const result=await importTotp(input,title || (sites.length ? new URL(sites[0]).hostname : "Authenticator"),el("allow-export").checked);
+      entries.push(...result.entries); skipped+=result.skipped;
+      if(result.total>1) parts.push(result.part+"/"+result.total);
+    }
+    if(!entries.length){error.textContent="No supported time-based accounts found.";return;}
+    const bulk=entries.length>1 || files.length>1 || inputs.some(input=>/^\s*(otpauth-migration:|\{)/i.test(input));
     if(await authOwner()!==owner)return;
-    await authenticator.save({...entry,name:title || entry.name,owner,sites});
+    fallback="Could not save to browser storage. Try again.";
+    await authenticator.saveAll(entries.map(entry=>({...entry,owner,name:bulk ? entry.name : title || entry.name,sites:bulk ? [] : sites})));
     el("auth-form").reset();el("auth-sites").replaceChildren();
-    await showAuthenticator();el("auth-status").textContent="Authenticator added.";
-  } catch {el("auth-status").textContent="Check the setup key, TOTP link or QR image and each site address.";}
+    await showAuthenticator();
+    el("auth-status").textContent=entries.length+" imported."+ (parts.length?" Transfer parts "+parts.join(", ")+".":"")+
+      (skipped?" "+skipped+" skipped.":"")+(bulk?" Link sites per account.":"");
+  } catch (cause) {error.textContent=cause instanceof AuthenticatorInputError ? cause.message : fallback;}
   finally {button.disabled=false;}
 };
 
 for (const id of ["email","local","connect","enable"]) loadingButton(id);
+
+el("export-auth").onclick=async()=>{
+  const owner=await authOwner();
+  if(!owner)return;
+  try{
+    const entries=await authenticator.list(owner);
+    const portable=entries.filter(entry=>entry.key.extractable);
+    if(!portable.length){
+      status(entries.length?"These keys were saved without export access. Reimport the original setup keys with export enabled.":"No authenticators to export.");
+      return;
+    }
+    const omitted=entries.length-portable.length;
+    const message="Export "+portable.length+" account(s) as plaintext setup links? Anyone with the file can generate their codes."+
+      (omitted?" "+omitted+" non-exportable account(s) will be omitted.":"");
+    if(!confirm(message) || await authOwner()!==owner)return;
+    const lines=await Promise.all(portable.map(portableTotpUri));
+    const file=new Blob([lines.join("\n")+"\n"],{type:"text/plain"});
+    const link=document.createElement("a"), url=URL.createObjectURL(file);
+    link.href=url;link.download="pautofill-authenticators.txt";link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    status("Exported "+portable.length+" account(s).");
+  }catch{status("Could not export authenticator accounts.");}
+};
+loadingButton("export-auth");

@@ -3,6 +3,18 @@ const el=id=>document.getElementById(id);
 const status=text=>{el("status").textContent=text;};
 const site="https://www.papamo.dev", receiver="https://autofill.papamo.dev";
 let account, loginTab, exchanging=false, listener, code, codeTimer, linkTimer, expiredTimer;
+let earlySuggestion;
+const sample = el("test-code");
+function renderDigits() {
+  sample.value = sample.value.replace(/\D/g,"");
+  document.querySelectorAll(".otp-digits span").forEach((box,index)=>{
+    box.textContent=sample.value[index] || "";
+    box.classList.toggle("active",index===Math.min(sample.selectionStart ?? 0,5));
+  });
+}
+sample.addEventListener("input",renderDigits);
+sample.addEventListener("selectionchange",renderDigits);
+sample.addEventListener("focus",renderDigits);
 function renderInboxes() {
   const prefix = "verifiedInbox:" + account.subject + ":";
   const list = el("verified-inboxes");
@@ -15,7 +27,7 @@ function renderInboxes() {
 }
 function step(name) {
   if (name === "done") renderInboxes();
-  const pages=["signin","sms","email","verify","done"];
+  const pages=["signin","sms","email","send","verify","done"];
   pages.forEach((id,i)=>{
     el(id).hidden=id!==name;
     const item=el("steps").children[i];
@@ -41,10 +53,12 @@ el("confirm").addEventListener("destination-opened",()=>{
   el("gmail-state").textContent="Choose Confirm in the Google tab.";
 });
 function stop() {
+  earlySuggestion=undefined;
   window.setupAutofill.clear();
   el("test-code").value="";
+  renderDigits();
   el("test-email").value="";
-  el("test-send").disabled=false;el("test-send").removeAttribute("aria-busy");
+  el("test-send").disabled=el("test-email").disabled=el("test-back").disabled=false;el("test-send").removeAttribute("aria-busy");
   el("gmail-state").textContent="Connect the receiver to receive Gmail’s confirmation.";
   el("copy").textContent="Copy";
   listener?.abort(); listener=undefined; code=undefined;
@@ -132,8 +146,10 @@ async function listen(addInbox=false){
         const line=buffer.slice(0,i);buffer=buffer.slice(i+1);if(!line)continue;
         const event=await decryptEmailEvent(line,pair.privateKey);
         const ttl=Math.min(300000,event.expires-Date.now());if(controller.signal.aborted||!(ttl>0))continue;
-        if(event.kind==="setup-code" && !el("verify").hidden && /^\d{6}$/.test(event.value) && /^[a-f0-9]{48}$/.test(event.proof)){
+        if(event.kind==="setup-code" && (!el("verify").hidden || (!el("send").hidden && el("test-send").disabled)) && /^\d{6}$/.test(event.value) && /^[a-f0-9]{48}$/.test(event.proof)){
           void recentCodes.add([{owner:"account:"+account.subject,source:"Email",label:event.sender??"pAutofill test",code:event.value,expires:event.expires}]).catch(()=>{});
+          const offer=()=>{
+          if(event.expires<=Date.now())return;
           status("Click the suggestion to fill the sample code.");
           window.setupAutofill.show(el("test-code"),{code:event.value,sender:"pAutofill",verified:true,expires:event.expires},async()=>{
             try {
@@ -150,6 +166,9 @@ async function listen(addInbox=false){
               clearConfirmation();step("done");status("Email autofill verified.");
             } catch {if(!controller.signal.aborted)status("Verification failed. Send a new test code.");}
           });
+          renderDigits();
+          };
+          if(el("verify").hidden)earlySuggestion=offer;else offer();
         }else if(event.kind==="otp"&&/^\d{4,8}$/.test(event.value)){
           void recentCodes.add([{owner:"account:"+account.subject,source:"Email",label:event.sender??"",code:event.value,expires:event.expires}]).catch(()=>{});
           clearTimeout(codeTimer);code={id:crypto.randomUUID(),value:event.value,expires:event.expires};
@@ -178,32 +197,39 @@ api.runtime.onMessage.addListener((msg,sender,reply)=>{
   return false;
 });
 el("copy").onclick=()=>navigator.clipboard.writeText(el("alias").textContent).then(()=>{el("copy").textContent="Copied";},()=>status("Select the alias to copy it."));
-el("finish").onclick=()=>{step("verify");status("");el("test-email").focus();};
+el("change-inbox").onclick=()=>{window.setupAutofill.clear();step("send");status("");el("test-email").focus();};
+el("finish").onclick=()=>{step("send");status("");el("test-email").focus();};
 el("test-back").onclick=()=>{window.setupAutofill.clear();step("email");status("");};
 el("test-form").onsubmit=async event=>{
   event.preventDefault();
   const connection=listener;
   if(!connection || connection.signal.aborted)return;
   el("test-send").disabled=true;el("test-send").setAttribute("aria-busy","true");
+  earlySuggestion=undefined;
   window.setupAutofill.clear();
   el("test-code").value="";
+  renderDigits();
+  const recipient=el("test-email").value.trim();
+  el("test-email").disabled=el("test-back").disabled=true;
   status("Sending test code…");
   try {
     const response=await fetch(receiver+"/v1/setup/test",{method:"POST",credentials:"omit",redirect:"error",
       signal:connection.signal,headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},
-      body:JSON.stringify({email:el("test-email").value.trim()})});
+      body:JSON.stringify({email:recipient})});
     if(connection.signal.aborted)return;
     if(response.status===202){
-      const outlook=/@(outlook|hotmail|live|msn)\.[a-z.]+$/i.test(el("test-email").value.trim());
+      step("verify");el("sent-to").textContent=recipient;sample.focus();
+      const outlook=/@(outlook|hotmail|live|msn)\.[a-z.]+$/i.test(recipient);
       status(outlook
         ? "Waiting for Outlook to forward the code. If it’s in Junk, mark it as Not junk, add autofill-test@papamo.dev to Safe senders, then send a fresh code."
         : "Waiting for the forwarded code. Check your forwarding settings if it doesn’t arrive.");
+      earlySuggestion?.();
     }
     else if(response.status===429)status("Send limit reached. Try again later.");
     else if(response.status===400)status("Enter the inbox address that forwards to your alias.");
     else status("Could not send the test email. Try again.");
   } catch {if(!connection.signal.aborted)status("Could not send the test email. Try again.");}
-  finally {if(!connection.signal.aborted)el("test-send").disabled=false;el("test-send").removeAttribute("aria-busy");}
+  finally {if(!connection.signal.aborted){earlySuggestion=undefined;el("test-send").disabled=el("test-email").disabled=el("test-back").disabled=false;el("test-send").removeAttribute("aria-busy");}}
 };
 el("manage").onclick=()=>{void listen(true);};
 el("retry").onclick=listen;
