@@ -5,17 +5,23 @@ const unpack = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 let connection, otp, origin, expiry, confirmExpiry;
 const selected = new URLSearchParams(location.search).get("site");
 const hosted = "https://autofill.papamo.dev";
+function progress(index) {
+  [...el("steps").children].forEach((item,i)=>{
+    item.classList.toggle("past",i<index);
+    if (i===index) item.setAttribute("aria-current","step");
+    else item.removeAttribute("aria-current");
+  });
+}
 function step(name) {
   const pages = ["start","route","test"];
   for (const [index,id] of pages.entries()) {
     el(id).hidden = id !== name;
-    const item = el("steps").children[index];
-    if (id === name) item.setAttribute("aria-current","step");
-    else item.removeAttribute("aria-current");
+    if (id === name) progress([0,1,3][index]);
   }
   el("session").hidden = name === "start";
 }
 function routing(name) {
+  if (!el("route").hidden) progress(name==="choose"?1:2);
   for (const id of ["choose","forward","filter"]) el(id).hidden = id !== name;
 }
 async function browserToken(signal) {
