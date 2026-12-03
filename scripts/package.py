@@ -29,3 +29,13 @@ for browser in ("chrome", "firefox"):
         for asset in sorted(source.iterdir()):
             if asset.is_file() and asset.name != "manifest.json":
                 archive.write(asset, asset.name)
+
+version = json.loads((source / "manifest.json").read_text())["version"]
+with ZipFile(output / f"pautofill-firefox-{version}-source.zip", "w", ZIP_DEFLATED) as archive:
+    archive.write(root / "store/REVIEWER-BUILD.md", "README.md")
+    archive.write(root / "store/REVIEWER-BUILD.md", "store/REVIEWER-BUILD.md")
+    archive.write(root / "LICENSE", "LICENSE")
+    archive.write(root / "scripts/package.py", "scripts/package.py")
+    for asset in sorted(source.iterdir()):
+        if asset.is_file():
+            archive.write(asset, "extension/" + asset.name)

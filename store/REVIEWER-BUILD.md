@@ -1,0 +1,16 @@
+# Build pAutofill 0.8.6 for Firefox
+
+## Environment
+
+Build on macOS or Linux with Python 3.8 or newer and its standard library, including zlib. The submitted package was built on macOS with Python 3.9.6. No Node.js, npm, Bun, browser, account, or network access is required to run the build.
+
+## Steps
+
+1. Extract this source ZIP and open a terminal in the directory containing this README.
+2. Run `python3 --version`. If Python is missing on Ubuntu, run `sudo apt-get update` and `sudo apt-get install python3`. On macOS, install Python 3 using the macOS installer from https://www.python.org/downloads/macos/ and reopen the terminal.
+3. Run `python3 scripts/package.py`.
+4. The Firefox add-on is written to `dist/pautofill-firefox.zip`. Extract it to compare its files with the submitted add-on. ZIP timestamps can vary between builds.
+
+## Build inputs
+
+The extension directory contains the first-party JavaScript, HTML, CSS, artwork and manifest used in this release. The packaging script derives the Firefox manifest from the shared manifest and copies the other extension files directly. The bundled third-party jsQR and fflate libraries are included with their licenses and are copied as supplied. No dependencies are downloaded during packaging.
