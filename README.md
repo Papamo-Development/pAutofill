@@ -2,6 +2,12 @@
 
 A browser extension for verification codes and other non-password fields. It fills pSMS codes and receives encrypted email codes through site-specific aliases. A Rust service runs the alias API and SMTP receiver in one process.
 
+## Release downloads
+
+Download published receiver and browser builds from [GitHub Releases](https://github.com/keenplify/pAutofill/releases). Receiver releases use tags such as `receiver-v1.0.0` and include the Linux x86-64 binary archive and a standalone source archive. Browser extension releases use tags such as `extension-v0.8.6` and include the Chrome and Firefox ZIPs and the Firefox reviewer source package.
+
+When publishing, tag the exact source revision used to build the assets and upload the packages to its GitHub release. Link the self-hosting guide directly to the versioned receiver assets.
+
 ## Browser extension
 
 Run `python3 scripts/package.py` to build Chrome and Firefox ZIPs under `dist/`. Chrome users can load the unpacked Chrome ZIP in developer mode. Firefox users can load the Firefox ZIP as a temporary add-on. Firefox packages retain the existing Gecko ID, `autofill@papamo.dev`.
