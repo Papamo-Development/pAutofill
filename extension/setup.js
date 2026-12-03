@@ -14,12 +14,25 @@ function step(name) {
   el("who").textContent=account?.username??"";
   el("logout").hidden=!account;
 }
+function clearConfirmation() {
+  clearTimeout(linkTimer);
+  el("gmail-dialog").close();
+  el("review").hidden=true;
+  el("confirm").hidden=true;
+  el("confirm").removeAttribute("href");
+}
+el("review").onclick=()=>el("gmail-dialog").showModal();
+el("later").onclick=()=>el("gmail-dialog").close();
+el("confirm").onclick=()=>{
+  el("gmail-dialog").close();
+  el("finish").disabled=false;
+  el("gmail-state").textContent="Choose Confirm in the Google tab.";
+};
 function stop() {
   el("gmail-state").textContent="Connect the receiver to receive Gmail’s confirmation.";
   el("copy").textContent="Copy";
   listener?.abort(); listener=undefined; code=undefined;
-  clearTimeout(codeTimer);clearTimeout(linkTimer);
-  el("confirm").hidden=true;el("confirm").removeAttribute("href");
+  clearTimeout(codeTimer);clearConfirmation();
   el("alias").textContent="";el("copy").disabled=el("finish").disabled=true;
 }
 function clearAccount() {
@@ -90,7 +103,7 @@ async function listen(){
     const a=await post("/v1/aliases",{});if(!a.ok)throw Error();
     const {address}=await a.json();const stream=await post("/v1/listen",{publicKey,onboarding:localStorage.getItem("finishedFor")!==account.subject});
     if(!stream.ok)throw Error();if(controller.signal.aborted)return;
-    el("gmail-state").textContent="Waiting for Gmail’s confirmation email. Keep this tab open. If Gmail already sent it, use Resend email in Gmail’s forwarding settings.";
+    el("gmail-state").textContent="Waiting for Gmail. You can finish setup now.";
     el("alias").textContent=address;el("copy").disabled=el("finish").disabled=false;if(localStorage.getItem("finishedFor")===account.subject)step("done");status("Listening for email.");
     const reader=stream.body.pipeThrough(new TextDecoderStream()).getReader();let buffer="";
     while(true){
@@ -105,10 +118,13 @@ async function listen(){
           codeTimer=setTimeout(()=>{code=undefined;},ttl);
           api.runtime.sendMessage({type:"email:arrival"}).catch(()=>{});status("Email code received.");
         }else if(event.kind==="gmail-confirmation"&&/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-(?:[A-Za-z0-9_=-]+|(?:%5B|\[)[A-Za-z0-9_=-]+(?:%5D|\])-[A-Za-z0-9_=-]+)$/.test(event.value)){
-          el("gmail-state").textContent="Confirmation received. Open the link and choose Confirm on Google’s page.";
+          el("gmail-state").textContent="Gmail request ready.";
           step("email");el("gmail").open=true;el("confirm").href=event.value;el("confirm").hidden=false;
-          clearTimeout(linkTimer);linkTimer=setTimeout(()=>{el("gmail-state").textContent="The confirmation link expired here. Use Resend email in Gmail’s forwarding settings.";el("confirm").hidden=true;el("confirm").removeAttribute("href");},ttl);
-          status("Review your Gmail forwarding request.");
+          el("finish").disabled=true;
+          el("review").hidden=false;
+          if (!el("gmail-dialog").open) el("gmail-dialog").showModal();
+          clearTimeout(linkTimer);linkTimer=setTimeout(()=>{clearConfirmation();el("finish").disabled=false;el("gmail-state").textContent="Link expired. Resend from Gmail.";},ttl);
+          status("");
         }
       }
       if(buffer.length>16384)throw Error();
@@ -131,7 +147,7 @@ el("finish").onclick=async()=>{
     if(current!==account)return;
     if(!response.ok)throw Error();
   } catch {status("Could not clear the pending confirmation. Try Finish setup again.");return;}
-  clearTimeout(linkTimer);el("confirm").hidden=true;el("confirm").removeAttribute("href");
+  clearConfirmation();
   localStorage.setItem("finishedFor",account.subject);step("done");status("Listening for email.");};
 el("manage").onclick=()=>step("email");
 el("retry").onclick=listen;
