@@ -14,6 +14,8 @@ The extension's historical commits were extracted from keenplify/psms through so
 
 ## Receiver setup
 
+The extension links to a [step-by-step self-hosting guide](https://www.papamo.dev/docs/autofill/self-host-email) under **Email setup → Use a self-hosted receiver**.
+
 Requires Bun. From the repository root, set an alias domain and start the service:
 
 ```sh
