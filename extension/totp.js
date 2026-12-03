@@ -64,13 +64,25 @@ const authenticator = (() => {
     if (!/^[A-Z2-7]{2,1024}=*$/.test(key)) throw new AuthenticatorInputError("Enter a Base32 setup key using letters A–Z and digits 2–7.");
     return parse("otpauth://totp/"+encodeURIComponent(title)+"?secret="+encodeURIComponent(key),exportable);
   }
-  return {parse,parseInput,origin,generate,
+  function itemLimit(plus) { return plus === true ? 5000 : 5; }
+  function limitMessage(limit) {
+    return limit===5 ? "Free includes 5 authenticators. Remove an item or upgrade to Papamo Plus for 5,000." : "Papamo Plus includes 5,000 authenticators. Remove an item before adding more.";
+  }
+  return {parse,parseInput,origin,generate,itemLimit,limitMessage,
     list:owner=>run("readonly",s=>s.index("owner").getAll(owner)),
-    saveAll:entries=>navigator.locks.request("authenticator-writes",()=>run("readwrite",store=>{
+    saveAll:entries=>navigator.locks.request("authenticator-writes",async()=>{
+      const {autofillAccount:account}=await api.storage.session.get("autofillAccount");
+      if(!account || account.expires<=Date.now() || entries.some(entry=>entry.owner!==account.subject))
+        throw new AuthenticatorInputError("Sign in again to add an authenticator.");
+      const limit=itemLimit(account.plus);
+      const count=await run("readonly",s=>s.index("owner").count(account.subject));
+      if(count+entries.length>limit)throw new AuthenticatorInputError(limitMessage(limit));
+      return run("readwrite",store=>{
       let last;
       for(const entry of entries) last=store.add(entry);
       return last;
-    })),
+      });
+    }),
     save:entry=>navigator.locks.request("authenticator-writes",()=>run("readwrite",s=>s.put(entry))),
     remove:id=>navigator.locks.request("authenticator-writes",()=>run("readwrite",s=>s.delete(id))),
     async baseline(owner) {

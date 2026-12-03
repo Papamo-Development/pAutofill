@@ -12,7 +12,17 @@ for browser in ("chrome", "firefox"):
     if browser == "firefox":
         manifest["background"] = {"scripts": ["match.js", "totp.js", "vault.js", "background.js"]}
         manifest["browser_specific_settings"] = {
-            "gecko": {"id": "autofill@papamo.dev", "strict_min_version": "128.0"}
+            "gecko": {
+                "id": "autofill@papamo.dev",
+                "strict_min_version": "140.0",
+                "data_collection_permissions": {
+                    "required": [
+                        "authenticationInfo",
+                        "personallyIdentifyingInfo",
+                        "browsingActivity",
+                    ]
+                },
+            }
         }
     with ZipFile(output / f"pautofill-{browser}.zip", "w", ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", json.dumps(manifest, indent=2))

@@ -64,6 +64,6 @@ Hosted onboarding requires a sample email after the Gmail setup step. Configure 
 
 ### Authenticator sync
 
-Papamo Plus members can enable encrypted sync in extension Settings on each browser. Connect the same personal pSMS inbox and unlock it through the existing recovery PDF or phrase flow. The extension derives a separate AES-GCM key from that archive key using HKDF; the vault service receives an encrypted snapshot and revision. Keep the original recovery kit. A different kit cannot unlock an existing backup.
+Free accounts can store and sync up to 5 authenticators. Papamo Plus accounts can store and sync up to 5,000. Enable encrypted sync in extension Settings on each browser. Connect the same personal pSMS inbox and unlock it through the existing recovery PDF or phrase flow. The extension derives a separate AES-GCM key from that archive key using HKDF; the vault service receives an encrypted snapshot and revision. Keep the original recovery kit. A different kit cannot unlock an existing backup.
 
 Only export-enabled authenticators participate. Older non-exportable keys must be reimported from their original setup material to opt in. Edits and removals sync on changes and every five minutes while the extension is running and signed in. Pausing stops sync for that browser. Offline edits merge on reconnection; concurrent different edits of the same account retain both versions.

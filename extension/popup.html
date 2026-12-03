@@ -25,6 +25,7 @@
         <div class="auth-fields">
         <label>Title<input id="auth-title" maxlength="120" placeholder="e.g. Work account"></label>
         <label>Setup key or authenticator link<input id="auth-secret" type="password" autocomplete="off" spellcheck="false"></label>
+        <button type="button" class="secondary" id="scan-page">Scan this page for a QR code</button>
         <label>Or import QR images or a backup<input id="qr" type="file" multiple accept="image/png,image/jpeg,image/webp,.json,.2fas,.txt,.csv,.1pux"></label>
         <fieldset id="auth-timing" class="auth-timing">
           <legend>Code settings</legend>
@@ -40,7 +41,7 @@
       </form><p id="auth-status" role="status"></p>
     </div>
     <div id="settings-pane" role="tabpanel" aria-labelledby="tab-settings" hidden>
-    <a class="plus-banner" href="https://www.papamo.dev/login?product=psms-plus" target="_blank" rel="noreferrer"><strong>Get Papamo Plus ↗</strong><span>$3 USD/month for pSMS and pAutofill</span><small>Your subscription helps keep both services running for free users.</small></a>
+    <a class="plus-banner" href="https://www.papamo.dev/login?product=psms-plus" target="_blank" rel="noreferrer"><strong>Get Papamo Plus ↗</strong><span>5 authenticators free · 5,000 with Plus for $3 USD/month</span><small>Your subscription helps keep both services running for free users.</small></a>
     <section class="panel settings-rows"><h2>Account settings</h2>
       <ul class="settings-list">
         <li id="email-section"><button class="choice" id="email"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#external-link"></use></svg>Continue setup</button></li>

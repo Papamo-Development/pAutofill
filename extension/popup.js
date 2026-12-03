@@ -389,6 +389,7 @@ el("auth-secret").addEventListener("input",()=>{
   suggestedTitle=label;
 });
 el("auth-add").onclick=()=>{
+  el("scan-page").textContent="Scan this page for a QR code";
   updateTimingVisibility();
   el("import-error").textContent="";
   authRender++;clearTimeout(authTimer);el("auth-list").hidden=true;el("auth-form").hidden=false;
@@ -463,7 +464,30 @@ async function showAuthenticator() {
   }
   await refresh();
 }
-async function readQr(file) {
+el("scan-page").onclick=async event=>{
+  const button=event.currentTarget, error=el("import-error"), generation=authRender;
+  button.disabled=true;
+  error.textContent="";
+  try {
+    const [tab]=await api.tabs.query({active:true,currentWindow:true});
+    if(!tab?.url?.startsWith("https://"))throw new AuthenticatorInputError("Open the HTTPS account setup page and scan again.");
+    const screenshot=await api.tabs.captureVisibleTab(tab.windowId,{format:"png"});
+    const [current]=await api.tabs.query({active:true,windowId:tab.windowId});
+    if(current?.id!==tab.id || current.url!==tab.url)throw new AuthenticatorInputError("The active page changed. Scan again.");
+    const payload=await readQr(await (await fetch(screenshot)).blob(),"Show the entire authenticator QR code on the page and scan again.");
+    if(!/^otpauth:\/\/totp\/|^otpauth-migration:\/\/offline\?/i.test(payload))
+      throw new AuthenticatorInputError("This QR code does not contain an authenticator setup link.");
+    if(generation!==authRender)return;
+    el("qr").value="";
+    el("auth-secret").value=payload;
+    el("auth-secret").dispatchEvent(new Event("input"));
+    el("auth-title").focus();
+    button.textContent="QR code found · Scan again";
+  } catch(cause) {
+    if(generation===authRender)error.textContent=cause instanceof AuthenticatorInputError ? cause.message : "Could not scan this tab. Upload the QR image or paste its setup key.";
+  } finally {button.disabled=false;}
+};
+async function readQr(file, missingMessage="No QR code found. Choose a clear image of the entire QR code.") {
   const image=await createImageBitmap(file);
     const scale=Math.min(1,1600/Math.max(image.width,image.height));
     const canvas=document.createElement("canvas");
@@ -471,7 +495,7 @@ async function readQr(file) {
     const ctx=canvas.getContext("2d");ctx.drawImage(image,0,0,canvas.width,canvas.height);image.close();
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
     const result=jsQR(pixels.data,pixels.width,pixels.height);
-    if(!result)throw new AuthenticatorInputError("No QR code found. Choose a clear image of the entire QR code.");
+    if(!result)throw new AuthenticatorInputError(missingMessage);
     return result.data;
 }
 el("auth-form").onsubmit=async event=>{

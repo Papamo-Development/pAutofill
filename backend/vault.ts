@@ -17,12 +17,32 @@ export function authenticatorVault(db: Database) {
     return true;
   });
   return async (request:Request, owner:number, tokenHash:string) => {
-    if (!db.query("SELECT 1 FROM plus_sessions WHERE token_hash=?").get(tokenHash)) return new Response(null,{status:403});
+    const plus = !!db.query("SELECT 1 FROM plus_sessions WHERE token_hash=?").get(tokenHash);
+    const limit = plus ? 5000 : 5;
+    const counted = new URL(request.url).searchParams.get("format") === "2";
+    if (!counted && !plus) return new Response(null,{status:403});
     const headers = {"Cache-Control":"no-store"};
-    if (request.method === "GET") return Response.json(read.get(owner) ?? {revision:0,ciphertext:null},{headers});
+    const current = read.get(owner) ?? {revision:0,ciphertext:null};
+    if (!counted && current.ciphertext?.startsWith("[")) return new Response(null,{status:426});
+    if (request.method === "GET") {
+      if (!counted) return Response.json(current,{headers});
+      if (current.ciphertext?.startsWith("["))
+        return Response.json({revision:current.revision,items:JSON.parse(current.ciphertext),limit},{headers});
+      return Response.json({...current,limit},{headers});
+    }
     if (request.method !== "PUT") return new Response(null,{status:405,headers:{Allow:"GET, PUT"}});
     const body = await request.json().catch(()=>null);
-    if (!Number.isSafeInteger(body?.revision) || body.revision < 0 ||
+    if (!Number.isSafeInteger(body?.revision) || body.revision < 0) return new Response(null,{status:400});
+    if (counted) {
+      if (!Array.isArray(body.items)) return new Response(null,{status:400});
+      if (body.items.length>limit) return new Response(null,{status:422});
+      if (!body.items.every((item:unknown)=>typeof item==="string" && /^[A-Za-z0-9+/]{38,}={0,2}$/.test(item)))
+        return new Response(null,{status:400});
+      const payload=JSON.stringify(body.items);
+      if (payload.length>(plus?16_000_000:500_000)) return new Response(null,{status:413});
+      return new Response(null,{status:write.immediate(owner,body.revision,payload)?204:409,headers});
+    }
+    if (
         typeof body.ciphertext !== "string" || body.ciphertext.length > 500_000 ||
         !/^[A-Za-z0-9+/]{38,}={0,2}$/.test(body.ciphertext)) return new Response(null,{status:400});
     return new Response(null,{status:write.immediate(owner,body.revision,body.ciphertext) ? 204 : 409,headers});

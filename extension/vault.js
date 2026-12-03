@@ -1,6 +1,6 @@
 // Only the extension worker loads this script. The recovery kit is unlocked by pSMS.
 const authVault = (() => {
-  const endpoint="https://autofill.papamo.dev/v1/authenticator-vault";
+  const endpoint="https://autofill.papamo.dev/v1/authenticator-vault?format=2";
   const encoder=new TextEncoder();
   async function vaultKey(raw,subject){
     const material=await crypto.subtle.importKey("raw",encoder.encode(raw),"HKDF",false,["deriveKey"]);
@@ -70,16 +70,27 @@ const authVault = (() => {
       const base=await authenticator.baseline(a.subject);
       for(let attempt=0;attempt<3;attempt++){
         const response=await request();
-        if(response.status===403)return "Papamo Plus is required. If you just upgraded, sign in again.";
+        if(response.status===403)return "Sync is unavailable for this account on the connected server.";
         if(response.status===401)return "Sign in again to sync.";
         if(!response.ok)throw Error();
-        const {revision,ciphertext}=await response.json();
+        const {revision,ciphertext,items,limit}=await response.json();
+        if(limit!==5 && limit!==5000)return "Update the sync server before syncing this version.";
         let remote=[];
         if(revision || ciphertext){
-          try {remote=await unseal(key,ciphertext);}
+          try {
+            if(items){
+              remote=(await Promise.all(items.map(async item=>{
+                const rows=await unseal(key,item);
+                if(rows.length!==1)throw Error();
+                return rows[0];
+              })));
+              if(new Set(remote.map(row=>row.id)).size!==remote.length)throw Error();
+            }else remote=await unseal(key,ciphertext);
+          }
           catch {return "Could not unlock the backup. Reconnect with the original pSMS recovery kit.";}
         }
         const merged=await merge(local,remote,base);
+        if(merged.length+all.length-portable.length>limit)return authenticator.limitMessage(limit);
         const lookup=new Map(local.map((row,i)=>[row.id,{row,entry:portable[i]}]));
         const restored=await Promise.all(merged.map(async row=>{
           const cached=lookup.get(row.id);
@@ -89,9 +100,10 @@ const authVault = (() => {
         const current=await api.storage.session.get(["pair","autofillAccount"]);
         if(current.autofillAccount?.token!==a.token || current.pair?.key!==pair.key || current.pair?.subject!==a.subject)return "Account changed. Try again.";
         if(!revision || JSON.stringify(merged)!==JSON.stringify(remote)){
-          const encrypted=await seal(key,merged);
-          if(encrypted.length>500000)return "The encrypted vault exceeds the sync size limit.";
-          const put=await request({method:"PUT",body:JSON.stringify({revision,ciphertext:encrypted})});
+          const encrypted=await Promise.all(merged.map(row=>seal(key,[row])));
+          const put=await request({method:"PUT",body:JSON.stringify({revision,items:encrypted})});
+          if(put.status===413)return "The encrypted vault exceeds the sync size limit.";
+          if(put.status===422)return authenticator.limitMessage(limit);
           if(put.status===409)continue;
           if(!put.ok)throw Error();
         }

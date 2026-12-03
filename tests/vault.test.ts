@@ -42,3 +42,25 @@ test("vault access requires a trusted Plus grant, isolates accounts and rejects 
     expect(await (await call(path,await grant("bob",true))).json()).toEqual({revision:0,ciphertext:null});
   }finally{registry.close();}
 });
+
+test("encrypted item quotas are inclusive and rejected writes preserve the vault", async()=>{
+  const registry=openRegistry(":memory:","example.org",false,"exchange");
+  try {
+    for(const [plus,limit] of [[false,5],[true,5000]] as const){
+      const grant=await registry.fetch(new Request("https://example.org/v1/account/exchange",{method:"POST",
+        headers:{Authorization:"Bearer exchange"},body:JSON.stringify({subject:"review-"+limit,plus})}));
+      const {token}=await grant.json();
+      const url="https://example.org/v1/authenticator-vault?format=2";
+      const headers={Authorization:"Bearer "+token};
+      const put=(revision:number,count:number)=>registry.fetch(new Request(url,{method:"PUT",headers,
+        body:JSON.stringify({revision,items:Array(count).fill("a".repeat(100))})}));
+      expect((await put(0,limit)).status).toBe(204);
+      expect((await put(1,limit+1)).status).toBe(422);
+      expect((await put(0,0)).status).toBe(409);
+      const saved=await (await registry.fetch(new Request(url,{headers}))).json();
+      expect(saved.limit).toBe(limit);
+      expect(saved.items.length).toBe(limit);
+      expect(saved.revision).toBe(1);
+    }
+  } finally {registry.close();}
+});
