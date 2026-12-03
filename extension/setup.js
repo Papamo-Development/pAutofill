@@ -15,18 +15,26 @@ function renderDigits() {
 sample.addEventListener("input",renderDigits);
 sample.addEventListener("selectionchange",renderDigits);
 sample.addEventListener("focus",renderDigits);
-function renderInboxes() {
+function verifiedInboxes() {
+  if (!account) return [];
   const prefix = "verifiedInbox:" + account.subject + ":";
-  const list = el("verified-inboxes");
-  list.replaceChildren();
-  for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix)).sort()) {
-    const row = document.createElement("li");
-    row.textContent = key.slice(prefix.length);
-    list.append(row);
-  }
+  return Object.keys(localStorage).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)).sort();
+}
+function hasVerifiedEmail() {
+  return !!account && (localStorage.getItem("emailVerifiedFor") === account.subject || verifiedInboxes().length > 0);
 }
 function step(name) {
-  if (name === "done") renderInboxes();
+  if (name === "email" || name === "done") {
+    const inboxes = verifiedInboxes();
+    const list = el(name === "email" ? "email-inboxes" : "verified-inboxes");
+    list.replaceChildren(...inboxes.map(address => {
+      const row = document.createElement("li");
+      row.textContent = address;
+      return row;
+    }));
+    el("existing-inboxes").hidden = !inboxes.length;
+    el("skip-inbox").hidden = !hasVerifiedEmail();
+  }
   const pages=["signin","sms","email","send","verify","done"];
   pages.forEach((id,i)=>{
     el(id).hidden=id!==name;
@@ -125,7 +133,7 @@ api.storage.onChanged.addListener((changes,area)=>{
   }
 });
 async function listen(addInbox=false){
-  stop();step("email");el("retry").hidden=true;status("Connecting your email alias…");
+  stop();step(addInbox!==true && hasVerifiedEmail() ? "done" : "email");el("retry").hidden=true;status("Connecting your email alias…");
   const controller=listener=new AbortController();
   const post=(path,body)=>fetch(receiver+path,{method:"POST",headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},body:JSON.stringify({scope:"account",...body}),credentials:"omit",cache:"no-store",redirect:"error",signal:controller.signal});
   try {
@@ -134,10 +142,10 @@ async function listen(addInbox=false){
     const a=await post("/v1/aliases",{});if(!a.ok)throw Error();
     const {address}=await a.json();if(controller.signal.aborted)return;
     localStorage.setItem("emailAlias:"+account.subject,address);
-    const stream=await post("/v1/listen",{publicKey,onboarding:addInbox===true || localStorage.getItem("emailVerifiedFor")!==account.subject});
+    const stream=await post("/v1/listen",{publicKey,onboarding:addInbox===true || !hasVerifiedEmail()});
     if(!stream.ok)throw Error();if(controller.signal.aborted)return;
     el("gmail-state").textContent="Waiting for Gmail’s confirmation.";
-    el("alias").textContent=address;el("copy").disabled=el("finish").disabled=false;if(addInbox!==true && localStorage.getItem("emailVerifiedFor")===account.subject)step("done");status("Listening for email.");
+    el("alias").textContent=address;el("copy").disabled=el("finish").disabled=false;if(addInbox!==true && hasVerifiedEmail())step("done");status("Listening for email.");
     const reader=stream.body.pipeThrough(new TextDecoderStream()).getReader();let buffer="";
     while(true){
       const {done,value}=await reader.read();if(done)break;buffer+=value;
@@ -174,7 +182,7 @@ async function listen(addInbox=false){
           clearTimeout(codeTimer);code={id:crypto.randomUUID(),value:event.value,expires:event.expires};
           codeTimer=setTimeout(()=>{code=undefined;},ttl);
           api.runtime.sendMessage({type:"email:arrival"}).catch(()=>{});status("Email code received.");
-        }else if(event.kind==="gmail-confirmation"&&/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-(?:[A-Za-z0-9_=-]+|(?:%5B|\[)[A-Za-z0-9_=-]+(?:%5D|\])-[A-Za-z0-9_=-]+)$/.test(event.value)){
+        }else if(event.kind==="gmail-confirmation"&&el("done").hidden&&/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-(?:[A-Za-z0-9_=-]+|(?:%5B|\[)[A-Za-z0-9_=-]+(?:%5D|\])-[A-Za-z0-9_=-]+)$/.test(event.value)){
           el("gmail-state").textContent="Gmail request ready.";
           step("email");el("gmail").open=true;el("confirm").href=event.value;el("confirm").hidden=false;
           el("finish").disabled=true;
@@ -232,7 +240,13 @@ el("test-form").onsubmit=async event=>{
   finally {if(!connection.signal.aborted){earlySuggestion=undefined;el("test-send").disabled=el("test-email").disabled=el("test-back").disabled=false;el("test-send").removeAttribute("aria-busy");}}
 };
 el("manage").onclick=()=>{void listen(true);};
-el("retry").onclick=listen;
+el("skip-inbox").onclick=()=>{
+  if(!hasVerifiedEmail())return;
+  clearConfirmation();
+  step("done");
+  el("manage").focus();
+};
+el("retry").onclick=()=>{void listen(hasVerifiedEmail());};
 el("logout").onclick=async()=>{clearAccount();await api.storage.session.remove(["autofillAccount","pair","signin"]);status("Disconnected from this browser.");};
 window.addEventListener("pagehide",stop);
 api.storage.session.get("autofillAccount").then(({autofillAccount})=>adopt(autofillAccount));

@@ -127,3 +127,12 @@ main { flex:1; overflow:auto; min-height:0; }
 #auth-pane .site-editor button:hover { background:var(--hover); }
 #import-error:not(:empty) { color:light-dark(#952e24,#ffb3a6); font-size:13px; margin-bottom:8px; }
 #auth-status:empty { display:none; }
+
+.recent-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#clear-recent { background:transparent; border:1px solid var(--line); border-radius:6px; padding:4px 10px; }
+#recent-list time { display:block; color:var(--muted); font-size:11px; }
+
+.settings-list a.choice { color:inherit; text-decoration:none; }
+.plus-banner { display:grid; gap:3px; margin:14px 14px 0; padding:12px 14px; background:var(--night); border-radius:8px; color:white; text-decoration:none; }
+.plus-banner strong { color:var(--lime); }
+.plus-banner span { font-size:12px; }

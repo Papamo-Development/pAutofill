@@ -22,8 +22,8 @@ function unboundCode(body) {
   return pick.size === 1 ? [...pick][0] : null;
 }
 
-function extractSuggestion(message, hostname, received, now = Date.now(), unbound = false) {
-  if (!Number.isFinite(received) || received * 1000 > now || now - received * 1000 >= 300000) return null;
+function extractSuggestion(message, hostname, received, now = Date.now(), unbound = false, maxAge = 300000) {
+  if (!Number.isFinite(received) || received * 1000 > now || now - received * 1000 >= maxAge) return null;
   if (typeof message?.body !== "string") return null;
   const sender = typeof message.sender === "string" && /^[A-Za-z0-9 +()._-]{1,32}$/.test(message.sender) ? message.sender : "Messages";
   const expires = (received + 300) * 1000;

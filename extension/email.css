@@ -24,3 +24,11 @@
 .otp-digits span { display:grid; place-items:center; height:clamp(42px,10vw,54px); border:1px solid #aab6a8; border-radius:7px; font:600 24px/1 ui-monospace,monospace; }
 .otp-field:focus-within span.active { outline:2px solid #337457; outline-offset:1px; }
 #sent-to { overflow-wrap:anywhere; }
+
+.done-title { display:flex; align-items:center; gap:10px; }
+.done-check { width:1em; height:1em; flex:none; }
+#email-inboxes li, #verified-inboxes li { overflow-wrap:anywhere; }
+@media (prefers-reduced-motion:no-preference) {
+  #done:not([hidden]) .done-check path { stroke-dasharray:1; animation:draw-check .4s ease-out both; }
+  @keyframes draw-check { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
+}

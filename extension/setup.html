@@ -4,6 +4,7 @@
 <section id="signin"><h1>Sign in to Papamo</h1><p>Use the account you use for pSMS. Your email alias follows this account across browsers.</p><button class="primary" id="login">Continue with Papamo →</button></section>
 <section id="sms" hidden><h2>Set up SMS</h2><p>Connect your pSMS inbox. If it’s locked, open your recovery kit when prompted. For a new phone, use the phone setup in your inbox.</p><div class="setup-actions"><button class="primary" id="sms-connect">Connect inbox →</button> <a href="https://www.papamo.dev/sms/inbox" target="_blank" rel="noreferrer">Open inbox ↗</a></div></section>
 <section id="email" hidden><h2>Set up email</h2><p>Use this alias at signup or forward selected verification emails to it.</p>
+<div id="existing-inboxes" hidden><h3>Already verified on this device</h3><ul id="email-inboxes"></ul></div>
 <div class="address"><output id="alias"></output><button id="copy" disabled>Copy</button></div>
 <details id="gmail"><summary>Forward codes from Gmail</summary><ol>
 <li><a href="https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fmail.google.com%2Fmail%2F%23settings%2Ffwdandpop" target="_blank" rel="noreferrer">Open Gmail settings ↗</a>. Add your alias and choose <strong>Proceed</strong>.</li>
@@ -13,7 +14,7 @@
 <details><summary>Forward from Outlook.com</summary>
 <p>This forwards all incoming mail to your alias.</p>
 <p><a href="https://outlook.live.com/mail/options/mail/forwarding?deeplink=mail%2F" target="_blank" rel="noreferrer">Open Outlook forwarding ↗</a>. Turn on <strong>Enable forwarding</strong>, paste your alias, select <strong>Keep a copy of forwarded messages</strong>, then save.</p></details>
-<div class="setup-actions"><button class="primary" id="finish" disabled>Verify autofill →</button><button id="retry" hidden>Reconnect</button></div></section>
+<div class="setup-actions"><button class="primary" id="finish" disabled>Verify autofill →</button><button id="skip-inbox" hidden>Skip adding an inbox</button><button id="retry" hidden>Reconnect</button></div></section>
 <section id="send" hidden><h2>Send a test code</h2>
 <p>Your inbox must forward messages from <strong>autofill-test@papamo.dev</strong> to your alias.</p>
 <form id="test-form"><label>Inbox that forwards your codes<input type="email" id="test-email" autocomplete="email" required maxlength="254"></label>
@@ -23,7 +24,7 @@
 <div class="otp-field"><input id="test-code" autocomplete="one-time-code" inputmode="numeric" maxlength="6">
 <div class="otp-digits" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
 <button id="change-inbox">Back to send code</button></section>
-<section id="done" hidden><h2>You’re set up</h2><p>Request a code on a sign-in page. For email codes, click the suggestion showing the website where you want to fill it.</p><p>Keep this tab open to receive email. SMS uses your connected pSMS inbox.</p><ul id="verified-inboxes" aria-label="Verified inboxes on this device"></ul><button id="manage">Add another inbox</button></section>
+<section id="done" hidden><h2 class="done-title"><svg class="done-check" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#def0cf"/><path d="m8.5 16 5 5 10-11" fill="none" stroke="#275d44" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg>You’re set up</h2><p>Request a code on a sign-in page. For email codes, click the suggestion showing the website where you want to fill it.</p><p>Keep this tab open to receive email. SMS uses your connected pSMS inbox.</p><ul id="verified-inboxes" aria-label="Verified inboxes on this device"></ul><button id="manage">Add another inbox</button></section>
 <dialog id="gmail-dialog" aria-labelledby="dialog-title">
 <h2 id="dialog-title">Gmail confirmation received</h2>
 <p>Open Google and choose <strong>Confirm</strong>.</p>

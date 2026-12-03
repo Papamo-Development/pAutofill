@@ -50,7 +50,7 @@ async function detect(){
   const {pair,autofillAccount}=await api.storage.session.get(["pair","autofillAccount"]);
   popupAccount=autofillAccount?.expires>Date.now()?autofillAccount:null;
   show(pair);
-  if(pair){status(everywhere?"Codes appear under verification code fields.":"Turn on autofill to fill codes on sign-in pages.");return}
+  if(pair){status(everywhere?"":"Turn on autofill to fill codes on sign-in pages.");return}
   // pSMS running on this computer: the quickest way in, approved in the app.
   try{
     const r=await fetch(local+"/.well-known/psms",{redirect:"error",signal:AbortSignal.timeout(1200)});
@@ -84,7 +84,7 @@ el("connect").onclick=async()=>{
     const r=await fetch(server+"/otp/recent",{headers:{Authorization:"Bearer "+token},redirect:"error",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(5000)});
     if(!r.ok){status("Connection denied. Check the server and the Browser autofill token.");return}
     await api.storage.local.set({server});await api.storage.session.set({pair:{key,token,server}});
-    el("key").value=el("token").value="";show({server});status("Connected. Codes appear under verification code fields.");
+    el("key").value=el("token").value="";show({server});status("Connected.");
   }catch{status("Could not connect. Check the server address and try again.")}
 };
 el("lock").onclick=async()=>{await api.storage.session.remove(["pair","signin"]);show(null);status("Disconnected. Sign in again to use autofill.")};
@@ -92,7 +92,7 @@ el("enable").onclick=async()=>{
   try{
     if(!everywhere){
       if(!await api.permissions.request({origins:["https://*/*"]}))return;
-      everywhere=true;showSite();status("On. Codes appear under verification code fields.");return
+      everywhere=true;showSite();status("Autofill enabled.");return
     }
     const origin=tabOrigin();
     if(!origin)return;
@@ -120,7 +120,7 @@ el("local").onclick=async()=>{
 // Connected (or refused) while the popup is open: show it straight away.
 api.storage.onChanged.addListener(async(changes,area)=>{
   if(area!=="session")return;
-  if(changes.pair?.newValue){show(changes.pair.newValue);status("Connected. Codes appear under verification code fields.")}
+  if(changes.pair?.newValue){show(changes.pair.newValue);status("Connected.")}
   const ask=changes.localAsk?.newValue;
   if(ask?.state==="denied")status("pSMS didn't allow it. Choose Connect again to retry.");
   if(ask?.state==="expired")status("No answer from pSMS. Choose Connect again.");
@@ -153,8 +153,8 @@ async function refreshSmsHistory() {
       const plaintext=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},key,bytes.slice(12));
       const message=JSON.parse(new TextDecoder().decode(plaintext));
       const host=/^@([a-z\d.-]+) #\d{4,8}$/i.exec(message.body.trimEnd().split(/\r?\n/).pop())?.[1]??"";
-      const item=extractSuggestion(message,host,row.archived_at,Date.now(),true);
-      if (item) rows.push({owner,source:"SMS",label:host||item.sender,code:item.code,expires:item.expires});
+      const item=extractSuggestion(message,host,row.archived_at,Date.now(),true,recentCodes.retention);
+      if (item) rows.push({owner,source:"SMS",label:host||item.sender,code:item.code,receivedAt:row.archived_at*1000,expires:item.expires});
     } catch { /* Ignore records encrypted with another inbox key. */ }
   }
   if ((await api.storage.session.get("pair")).pair?.token===pair.token) await recentCodes.add(rows);
@@ -168,6 +168,16 @@ function popupIcon(name) {
   return svg;
 }
 el("search-codes").oninput=()=>void renderRecent();
+document.addEventListener("keydown", event=>{
+  if(el("codes-pane").hidden || event.defaultPrevented || event.isComposing ||
+     event.ctrlKey || event.metaKey || event.altKey) return;
+  const target=document.activeElement;
+  if(target?.matches("input,textarea,select") || target?.isContentEditable) return;
+  if(event.key===" " && target?.closest("button,a[href]")) return;
+  if([...event.key].length!==1 && event.key!=="Dead") return;
+  // Move focus before the browser inserts the character, including a composed accent.
+  el("search-codes").focus();
+});
 let renderGeneration=0, expiryTimer;
 async function renderRecent() {
   const generation=++renderGeneration;
@@ -175,6 +185,7 @@ async function renderRecent() {
   const smsOwner=pair?.token ? await smsHistoryOwner(pair) : null;
   const owner=autofillAccount?.expires>Date.now() ? "account:"+autofillAccount.subject : null;
   const rows=(await recentCodes.list()).filter(row=>row.owner===owner || row.owner===smsOwner || row.owner.startsWith("receiver:"));
+  const historyOwners=new Set(rows.map(row=>row.owner));
   const [active]=await api.tabs.query({active:true,currentWindow:true});
   const origin=active?.url?.startsWith("https://") ? new URL(active.url).origin : null;
   if (owner && origin) {
@@ -186,6 +197,15 @@ async function renderRecent() {
     rows.unshift(...generated);
   }
   if (generation!==renderGeneration) return;
+  const clear=el("clear-recent");
+  clear.disabled=!historyOwners.size;
+  clear.onclick=async()=>{
+    try {
+      await recentCodes.clear(historyOwners);
+      await renderRecent();
+      el("copy-status").textContent="History cleared.";
+    } catch { el("copy-status").textContent="Could not clear history. Try again."; }
+  };
   clearTimeout(expiryTimer);
   const list=el("recent-list");
   list.replaceChildren();
@@ -212,9 +232,19 @@ async function renderRecent() {
         await navigator.clipboard.writeText(code);copy.replaceChildren(popupIcon("check"));el("copy-status").textContent="Code copied."; }
       catch { el("copy-status").textContent="Select the code to copy it manually."; }
     };
-    info.append(label,value);const badge=document.createElement("span");badge.className=row.source==="SMS"?"source sms":"source";badge.append(popupIcon(row.entry?"shield-check":row.source==="SMS"?"message-square":"mail"));li.append(badge,info,copy);list.append(li);
+    info.append(label,value);
+    if(!row.entry){
+      const time=document.createElement("time"), received=new Date(row.receivedAt);
+      time.dateTime=received.toISOString();
+      time.textContent="Received "+received.toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"});
+      if(row.expires<=Date.now()){copy.disabled=true;time.textContent+=" · Copy expired";}
+      info.append(time);
+    }
+    const badge=document.createElement("span");badge.className=row.source==="SMS"?"source sms":"source";badge.append(popupIcon(row.entry?"shield-check":row.source==="SMS"?"message-square":"mail"));li.append(badge,info,copy);list.append(li);
   }
-  if (rows.length) expiryTimer=setTimeout(renderRecent,Math.max(0,Math.min(...rows.map(row=>row.expires))-Date.now()));
+  const now=Date.now();
+  const deadlines=rows.map(row=>row.entry || row.expires>now ? row.expires : row.receivedAt+recentCodes.retention);
+  if(deadlines.length) expiryTimer=setTimeout(renderRecent,Math.max(0,Math.min(...deadlines)-now));
 }
 api.storage.onChanged.addListener((changes,area)=>{
   if(area==="session" && (changes.recentCodes || changes.autofillAccount || changes.pair)) void renderRecent();
@@ -292,7 +322,14 @@ function siteEditor(values) {
     return input;
   }
   values.forEach(append);
-  add.onclick=()=>append("").focus();
+  add.onclick=()=>{
+    const current=tabOrigin();
+    const listed=current && Array.from(rows.querySelectorAll("input")).some(input=>{
+      try { return authenticator.origin(input.value)===current; }
+      catch { return false; } // Other rows may still be partially typed.
+    });
+    append(listed ? "" : current).focus();
+  };
   group.append(legend,rows,add);
   return group;
 }
