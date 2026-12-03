@@ -4,8 +4,17 @@ const b64 = (data: ArrayBuffer | Uint8Array) => Buffer.from(new Uint8Array(data)
 
 export function liveDelivery() {
   const listeners = new Map<string, Set<(event: Event) => Promise<void>>>();
+  // Only an authenticated onboarding listener can open a temporary replay window.
+  const pending = new Map<string, {event?: Event, expires: number, timer: ReturnType<typeof setTimeout>}>();
+  function finish(address: string) {
+    const setup = pending.get(address);
+    if (setup) clearTimeout(setup.timer);
+    pending.delete(address);
+  }
   return {
-    async listen(address: string, publicKey: unknown, signal: AbortSignal) {
+    finish,
+    close() { for (const address of pending.keys()) finish(address); },
+    async listen(address: string, publicKey: unknown, signal: AbortSignal, onboarding = false) {
       let rsa: CryptoKey;
       try {
         if (typeof publicKey !== "string" || publicKey.length > 512) throw Error();
@@ -19,10 +28,10 @@ export function liveDelivery() {
       const stream = new ReadableStream({
         start(controller) {
           let closed = false;
-          const send = async (event: Event) => {
+          const send = async (event: Event, expires = Date.now() + 300000) => {
             const aes = await crypto.subtle.generateKey({name:"AES-GCM",length:256}, true, ["encrypt"]);
             const iv = crypto.getRandomValues(new Uint8Array(12));
-            const payload = encoder.encode(JSON.stringify({...event, expires: Date.now() + 300000}));
+            const payload = encoder.encode(JSON.stringify({...event, expires}));
             const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv}, aes, payload);
             const key = await crypto.subtle.wrapKey("raw", aes, rsa, "RSA-OAEP");
             if (!closed && controller.desiredSize! > 0)
@@ -45,13 +54,25 @@ export function liveDelivery() {
           listeners.set(address,group);
           controller.enqueue(encoder.encode("\n"));
           signal.addEventListener("abort",close,{once:true});
-          if (signal.aborted) close();
+          if (signal.aborted) return close();
+          if (onboarding) {
+            let setup = pending.get(address);
+            if (setup && setup.expires <= Date.now()) { finish(address); setup = undefined; }
+            if (!setup) {
+              const ttl = 15 * 60 * 1000;
+              setup = {expires: Date.now() + ttl, timer: setTimeout(() => finish(address), ttl)};
+              pending.set(address, setup);
+            }
+            if (setup.event) void send(setup.event, Math.min(setup.expires, Date.now()+300000)).catch(close);
+          }
         },
         cancel() { close(); }
       });
       return new Response(stream,{headers:{"Content-Type":"application/x-ndjson","Cache-Control":"no-store, no-transform","X-Accel-Buffering":"no"}});
     },
     async deliver(address: string, event: Event) {
+      const setup = pending.get(address);
+      if (event.kind === "gmail-confirmation" && setup && setup.expires > Date.now()) setup.event = event;
       await Promise.all(Array.from(listeners.get(address) ?? [], send => send(event)));
     }
   };

@@ -2,6 +2,7 @@ const api = globalThis.browser ?? chrome;
 const el = id => document.getElementById(id);
 const setStatus = message => { el("status").textContent = message; };
 
+let finishSetup;
 let connection, otp, origin, expiry, confirmExpiry;
 const selected = new URLSearchParams(location.search).get("site");
 const hosted = "https://autofill.papamo.dev";
@@ -38,14 +39,24 @@ async function browserToken(signal) {
   });
 }
 el("gmail").onclick = () => routing("forward");
-el("confirmed").onclick = () => routing("filter");
+el("confirmed").onclick = async () => {
+  const active = connection;
+  try {
+    if (!finishSetup || !(await finishSetup()).ok) throw Error();
+    if (active !== connection) return;
+    el("confirm").hidden = true;
+    el("confirm").removeAttribute("href");
+    clearTimeout(confirmExpiry);
+    routing("filter");
+  } catch { if (active === connection) setStatus("Could not clear the pending confirmation. Try again."); }
+};
 el("filtered").onclick = () => { el("test-help").textContent="Keep your Gmail filter enabled for this alias."; step("test"); };
 el("direct").onclick = () => { el("test-help").textContent="Use your copied alias as the email address when signing up."; step("test"); };
 el("back").onclick = () => {step("route"); routing("choose");};
 
 function reset() {
   connection?.abort();
-  connection = otp = null;
+  connection = otp = finishSetup = null;
   step("start");
   routing("choose");
   el("advanced").inert=false;
@@ -70,7 +81,7 @@ async function receive(line, privateKey, signal) {
   if (signal.aborted || !(ttl > 0)) return;
   if (event.kind === "gmail-confirmation") {
     const url = new URL(event.value);
-    if (!/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-[A-Za-z0-9_=-]+$/.test(url.href)) return;
+    if (!/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-(?:[A-Za-z0-9_=-]+|(?:%5B|\[)[A-Za-z0-9_=-]+(?:%5D|\])-[A-Za-z0-9_=-]+)$/.test(url.href)) return;
     el("confirm").href = url.href;
     el("confirm").hidden = false;
     step("route"); routing("forward");
@@ -115,7 +126,8 @@ el("connect").onclick = async () => {
     const alias = await fetch(server.origin+"/v1/aliases",{...options,body:JSON.stringify({origin})});
     if (!alias.ok) throw Error();
     const {address} = await alias.json();
-    const stream = await fetch(server.origin+"/v1/listen",{...options,body:JSON.stringify({origin,publicKey})});
+    finishSetup = () => fetch(server.origin+"/v1/setup/finish",{...options,body:JSON.stringify({origin})});
+    const stream = await fetch(server.origin+"/v1/listen",{...options,body:JSON.stringify({origin,publicKey,onboarding:true})});
     if (!stream.ok || controller.signal.aborted) throw Error();
     el("token").value = "";
     el("alias").textContent = address;

@@ -14,7 +14,7 @@ export async function readEvent(raw: Buffer) {
       try {
         const url = new URL(rawLink.replaceAll("&amp;", "&"));
         if (["mail-settings.google.com","mail.google.com"].includes(url.hostname) &&
-            !url.username && !url.password && !url.port && /^\/mail\/vf-[A-Za-z0-9_=-]+$/.test(url.pathname) &&
+            !url.username && !url.password && !url.port && /^\/mail\/vf-(?:[A-Za-z0-9_=-]+|(?:%5B|\[)[A-Za-z0-9_=-]+(?:%5D|\])-[A-Za-z0-9_=-]+)$/.test(url.pathname) &&
             !url.search && !url.hash)
           return {kind:"gmail-confirmation" as const, value:url.href};
       } catch { /* Ignore malformed links. */ }

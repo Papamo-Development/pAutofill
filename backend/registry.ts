@@ -54,7 +54,7 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
   return {
     hasAlias: (address: string) => !!db.query("SELECT 1 FROM aliases WHERE address=?").get(address),
     deliver: delivery.deliver,
-    close: () => db.close(),
+    close() { delivery.close(); db.close(); },
     issue() {
       const token = randomBytes(32).toString("hex");
       db.run("INSERT INTO owners(token_hash) VALUES (?)", [digest(token)]);
@@ -73,17 +73,19 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
       }
       if (pathname === "/v1/browser" && hostedEnrollment && request.method === "POST")
         return Response.json({token:enroll.immediate()}, {status:201,headers:{"Cache-Control":"no-store"}});
-      if (pathname !== "/v1/aliases" && pathname !== "/v1/listen") return new Response(null, { status: 404 });
+      if (pathname !== "/v1/aliases" && pathname !== "/v1/listen" && pathname !== "/v1/setup/finish") return new Response(null, { status: 404 });
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("authorization") ?? "")?.[1];
       const session = token && db.query<{id:number,expires:number},[string,number]>("SELECT owner AS id,expires FROM account_sessions WHERE token_hash=? AND expires>?").get(digest(token),Date.now());
       const owner = session || token && db.query<{id: number}, [string]>("SELECT id FROM owners WHERE token_hash=?").get(digest(token));
       if (!owner) return new Response(null, { status: 401 });
+      let onboarding = false;
       let publicKey: unknown;
       let origin: string;
       try {
         const body = await request.json();
         publicKey = body.publicKey;
+        onboarding = body.onboarding === true;
         if (body.scope === "account" && session) {
           origin = "account";
         } else {
@@ -95,9 +97,15 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
       } catch {
         return new Response("Expected a canonical HTTPS origin", { status: 400 });
       }
+      if (pathname === "/v1/setup/finish") {
+        const alias = byOrigin.get(owner.id, origin);
+        if (!alias) return new Response(null, {status:404});
+        delivery.finish(alias.address);
+        return new Response(null, {status:204});
+      }
       if (pathname === "/v1/listen") {
         const alias = byOrigin.get(owner.id, origin);
-        return alias ? delivery.listen(alias.address, publicKey, session ? AbortSignal.any([request.signal,AbortSignal.timeout(Math.max(1,session.expires-Date.now()))]) : request.signal) : new Response(null, {status:404});
+        return alias ? delivery.listen(alias.address, publicKey, session ? AbortSignal.any([request.signal,AbortSignal.timeout(Math.max(1,session.expires-Date.now()))]) : request.signal, onboarding) : new Response(null, {status:404});
       }
       const alias = reserve.immediate(owner.id, origin);
       if (!alias) return new Response(null,{status:429});

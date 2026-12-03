@@ -15,6 +15,8 @@ function step(name) {
   el("logout").hidden=!account;
 }
 function stop() {
+  el("gmail-state").textContent="Connect the receiver to receive Gmail’s confirmation.";
+  el("copy").textContent="Copy";
   listener?.abort(); listener=undefined; code=undefined;
   clearTimeout(codeTimer);clearTimeout(linkTimer);
   el("confirm").hidden=true;el("confirm").removeAttribute("href");
@@ -86,8 +88,9 @@ async function listen(){
     const pair=await crypto.subtle.generateKey({name:"RSA-OAEP",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},false,["wrapKey","unwrapKey"]);
     const publicKey=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("spki",pair.publicKey))));
     const a=await post("/v1/aliases",{});if(!a.ok)throw Error();
-    const {address}=await a.json();const stream=await post("/v1/listen",{publicKey});
+    const {address}=await a.json();const stream=await post("/v1/listen",{publicKey,onboarding:localStorage.getItem("finishedFor")!==account.subject});
     if(!stream.ok)throw Error();if(controller.signal.aborted)return;
+    el("gmail-state").textContent="Waiting for Gmail’s confirmation email. Keep this tab open. If Gmail already sent it, use Resend email in Gmail’s forwarding settings.";
     el("alias").textContent=address;el("copy").disabled=el("finish").disabled=false;if(localStorage.getItem("finishedFor")===account.subject)step("done");status("Listening for email.");
     const reader=stream.body.pipeThrough(new TextDecoderStream()).getReader();let buffer="";
     while(true){
@@ -101,9 +104,10 @@ async function listen(){
           clearTimeout(codeTimer);code={id:crypto.randomUUID(),value:event.value,expires:event.expires};
           codeTimer=setTimeout(()=>{code=undefined;},ttl);
           api.runtime.sendMessage({type:"email:arrival"}).catch(()=>{});status("Email code received.");
-        }else if(event.kind==="gmail-confirmation"&&/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-[A-Za-z0-9_=-]+$/.test(event.value)){
+        }else if(event.kind==="gmail-confirmation"&&/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-(?:[A-Za-z0-9_=-]+|(?:%5B|\[)[A-Za-z0-9_=-]+(?:%5D|\])-[A-Za-z0-9_=-]+)$/.test(event.value)){
+          el("gmail-state").textContent="Confirmation received. Open the link and choose Confirm on Google’s page.";
           step("email");el("gmail").open=true;el("confirm").href=event.value;el("confirm").hidden=false;
-          clearTimeout(linkTimer);linkTimer=setTimeout(()=>{el("confirm").hidden=true;el("confirm").removeAttribute("href");},ttl);
+          clearTimeout(linkTimer);linkTimer=setTimeout(()=>{el("gmail-state").textContent="The confirmation link expired here. Use Resend email in Gmail’s forwarding settings.";el("confirm").hidden=true;el("confirm").removeAttribute("href");},ttl);
           status("Review your Gmail forwarding request.");
         }
       }
@@ -119,8 +123,16 @@ api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(msg?.type==="email:redeem" && msg.offer===code.id){reply({code:code.value,expires:code.expires});code=undefined;}
   return false;
 });
-el("copy").onclick=()=>navigator.clipboard.writeText(el("alias").textContent).then(()=>status("Alias copied."),()=>status("Select the alias to copy it."));
-el("finish").onclick=()=>{localStorage.setItem("finishedFor",account.subject);step("done");status("Listening for email.");};
+el("copy").onclick=()=>navigator.clipboard.writeText(el("alias").textContent).then(()=>{el("copy").textContent="Copied";},()=>status("Select the alias to copy it."));
+el("finish").onclick=async()=>{
+  const current=account;
+  try {
+    const response=await fetch(receiver+"/v1/setup/finish",{method:"POST",headers:{Authorization:"Bearer "+current.token,"Content-Type":"application/json"},body:JSON.stringify({scope:"account"}),credentials:"omit",redirect:"error"});
+    if(current!==account)return;
+    if(!response.ok)throw Error();
+  } catch {status("Could not clear the pending confirmation. Try Finish setup again.");return;}
+  clearTimeout(linkTimer);el("confirm").hidden=true;el("confirm").removeAttribute("href");
+  localStorage.setItem("finishedFor",account.subject);step("done");status("Listening for email.");};
 el("manage").onclick=()=>step("email");
 el("retry").onclick=listen;
 el("logout").onclick=async()=>{clearAccount();await api.storage.session.remove(["autofillAccount","pair","signin"]);status("Disconnected from this browser.");};
