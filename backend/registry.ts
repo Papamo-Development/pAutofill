@@ -56,7 +56,7 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
     hasAlias: (address: string) => !!db.query("SELECT 1 FROM aliases WHERE address=?").get(address),
     async deliver(address: string, event: Parameters<typeof delivery.deliver>[1]) {
       if (event.kind === "setup-code") {
-        const proof = verification.returned(address,event.value);
+        const proof = verification.returned(address,event.value,event.sender);
         if (proof) await delivery.deliver(address,{...event,proof});
       } else await delivery.deliver(address,event);
     },

@@ -92,7 +92,12 @@
   function position(){
     if(!host || !field) return;
     const r=field.getBoundingClientRect();
-    if(!r.width || !r.height || r.bottom<0 || r.top>innerHeight){clear();return}
+    if(!r.width || !r.height || r.bottom<0 || r.top>innerHeight){
+      if (isSetupPage) host.style.setProperty("display","none","important");
+      else clear();
+      return;
+    }
+    host.style.removeProperty("display");
     host.style.setProperty("left",Math.max(4,Math.min(r.left,innerWidth-178))+"px","important");
     host.style.setProperty("top",(r.bottom+54<=innerHeight?r.bottom+5:Math.max(4,r.top-51))+"px","important");
   }
@@ -127,7 +132,8 @@
     expiresTimer=setTimeout(clear,Math.max(0,data.expires-Date.now()));
   }
   const dismissed=new WeakSet();
-  if (location.href.split(/[?#]/)[0] === api.runtime.getURL("setup.html")) {
+  const isSetupPage = location.href.split(/[?#]/)[0] === api.runtime.getURL("setup.html");
+  if (isSetupPage) {
     window.setupAutofill = {
       clear,
       show(el, data, onFilled) {
@@ -137,6 +143,7 @@
         display(el,data,onFilled);
       }
     };
+    document.addEventListener("visibilitychange",position);
     window.addEventListener("scroll",position,true);
     window.addEventListener("resize",position);
     return;

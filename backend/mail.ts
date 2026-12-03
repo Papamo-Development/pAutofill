@@ -1,4 +1,4 @@
-import { testSender, testSubject } from "./setup-verification";
+import { testSubject } from "./setup-verification";
 import PostalMime from "postal-mime";
 import { SMTPServer } from "smtp-server";
 import type { openRegistry } from "./registry";
@@ -22,9 +22,11 @@ export async function readEvent(raw: Buffer) {
     }
     return;
   }
-  if (mail.subject === testSubject && mail.from?.address?.toLowerCase() === testSender) {
+  const sender = mail.from?.address?.toLowerCase();
+  const originalSubject = mail.subject?.replace(/^(?:(?:fw|fwd):\s*)+/i, "").trim();
+  if (originalSubject === testSubject && sender) {
     const match = /Your pAutofill setup code is (\d{6})\b/.exec(text);
-    if (match) return {kind:"setup-code" as const,value:match[1],sender:testSender};
+    if (match) return {kind:"setup-code" as const,value:match[1],sender};
     return;
   }
   const codes = new Set<string>();

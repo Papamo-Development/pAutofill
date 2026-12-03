@@ -41,9 +41,11 @@ export function setupVerification(key: string, send = fetch, now = Date.now) {
       if (pending.get(alias) === challenge) pending.delete(alias);
       return 503;
     },
-    returned(alias: string, code: string) {
+    returned(alias: string, code: string, sender: string | undefined) {
       const item = pending.get(alias);
-      if (item && item.expires > now() && item.digest === hash(alias+code)) return item.proof;
+      if (!item || item.expires <= now()) return;
+      if (sender !== testSender && sender !== item.recipient) return;
+      if (item.digest === hash(alias+code)) return item.proof;
     },
     complete(alias: string, proof: unknown) {
       const item = pending.get(alias);

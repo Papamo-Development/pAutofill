@@ -23,7 +23,8 @@ function step(name) {
     if(id===name)item.setAttribute("aria-current","step");else item.removeAttribute("aria-current");
   });
   el("who").textContent=account?.username??"";
-  el("logout").hidden=!account;
+  el("setup-account").hidden=!account;
+  el("setup-account").open=false;
 }
 function clearConfirmation() {
   clearTimeout(linkTimer);
@@ -192,7 +193,12 @@ el("test-form").onsubmit=async event=>{
       signal:connection.signal,headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},
       body:JSON.stringify({email:el("test-email").value.trim()})});
     if(connection.signal.aborted)return;
-    if(response.status===202)status("Waiting for the forwarded code. Check your forwarding settings if it doesn’t arrive.");
+    if(response.status===202){
+      const outlook=/@(outlook|hotmail|live|msn)\.[a-z.]+$/i.test(el("test-email").value.trim());
+      status(outlook
+        ? "Waiting for Outlook to forward the code. If it’s in Junk, mark it as Not junk, add autofill-test@papamo.dev to Safe senders, then send a fresh code."
+        : "Waiting for the forwarded code. Check your forwarding settings if it doesn’t arrive.");
+    }
     else if(response.status===429)status("Send limit reached. Try again later.");
     else if(response.status===400)status("Enter the inbox address that forwards to your alias.");
     else status("Could not send the test email. Try again.");

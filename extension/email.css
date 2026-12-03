@@ -8,3 +8,12 @@
 #gmail-dialog #confirm { display:inline-block; background:#c9f663; color:#172620; font-weight:650; text-decoration:none; padding:8px 13px; border-radius:5px; margin:0 6px 0 0; }
 
 #steps:has(> li:nth-child(5)) {grid-template-columns:repeat(5,1fr)}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+#setup-account { margin: 0; }
+#setup-account .setup-actions { margin-top: 12px; }

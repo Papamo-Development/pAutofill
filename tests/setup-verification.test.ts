@@ -12,8 +12,8 @@ test("only the returned test for this alias can complete verification",async()=>
   expect(body.to).toEqual(["user@example.org"]);
   const event=await readEvent(Buffer.from("From: "+testSender+"\r\nSubject: "+testSubject+"\r\n\r\n"+body.text));
   expect(event?.kind).toBe("setup-code");
-  expect(verify.returned("other@alias.example",event!.value)).toBeUndefined();
-  const proof=verify.returned(alias,event!.value);
+  expect(verify.returned("other@alias.example",event!.value,event!.sender)).toBeUndefined();
+  const proof=verify.returned(alias,event!.value,event!.sender);
   expect(proof).toHaveLength(48);
   expect(verify.complete(alias,"invalid")).toBe(false);
   expect(verify.complete(alias,proof)).toBe("user@example.org");
@@ -22,7 +22,7 @@ test("only the returned test for this alias can complete verification",async()=>
   time+=61000;
   expect(await verify.start(alias,"user@example.org")).toBe(202);
   time+=300001;
-  expect(verify.returned(alias,body.text.match(/\d{6}/)[0])).toBeUndefined();
+  expect(verify.returned(alias,body.text.match(/\d{6}/)[0],testSender)).toBeUndefined();
 });
 
 test("two inboxes can verify the same alias in sequence",async()=>{
@@ -35,7 +35,10 @@ test("two inboxes can verify the same alias in sequence",async()=>{
   const alias="account@alias.example";
   for(const inbox of ["first@example.org","second@example.org"]){
     expect(await verify.start(alias,inbox)).toBe(202);
-    const proof=verify.returned(alias,code);
+    const forwarded=await readEvent(Buffer.from("From: "+inbox+"\r\nSubject: FW: "+testSubject+"\r\n\r\nYour pAutofill setup code is "+code));
+    expect(forwarded?.kind).toBe("setup-code");
+    expect(verify.returned(alias,code,"another@example.org")).toBeUndefined();
+    const proof=verify.returned(alias,forwarded!.value,forwarded!.sender);
     expect(verify.complete(alias,proof)).toBe(inbox);
     time+=61000;
   }
