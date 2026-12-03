@@ -28,7 +28,7 @@ if (command === "issue-token") {
     idleTimeout: 60,
     hostname: "127.0.0.1",
     port: Number(process.env.PORT ?? 47833),
-    maxRequestBodySize: 4096,
+    maxRequestBodySize: 512 * 1024,
     fetch: registry.fetch,
     error: () => new Response(null, { status: 500 }),
   });

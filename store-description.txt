@@ -1,0 +1,9 @@
+pAutofill brings SMS, email, and authenticator codes to the sign-in page. Focus a verification-code field on an HTTPS sign-in page, then click a suggestion to fill it. You decide when to submit the form.
+
+SMS codes come from your encrypted pSMS inbox. Connect your hosted Papamo inbox using your pSMS recovery kit, or connect your own pSMS server with a browser autofill token and archive recovery key. Messages are decrypted in your browser. If a message names a website, pAutofill only offers its code on that site. SMS requires a pSMS archive connected to your phone.
+
+For email codes, forward verification emails from your inboxes to your pAutofill alias. Keep the setup tab open to receive new codes. You can copy your alias anytime from Settings.
+
+For authenticator codes, paste a setup key or otpauth link, or import a QR image or Google Authenticator transfer. Link an account to the sites where you use it, or open the Authenticator tab to copy its current code.
+
+pAutofill and pSMS are open source.

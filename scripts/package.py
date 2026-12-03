@@ -10,7 +10,7 @@ output.mkdir(exist_ok=True)
 for browser in ("chrome", "firefox"):
     manifest = json.loads((source / "manifest.json").read_text())
     if browser == "firefox":
-        manifest["background"] = {"scripts": ["match.js", "totp.js", "background.js"]}
+        manifest["background"] = {"scripts": ["match.js", "totp.js", "vault.js", "background.js"]}
         manifest["browser_specific_settings"] = {
             "gecko": {"id": "autofill@papamo.dev", "strict_min_version": "128.0"}
         }

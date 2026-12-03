@@ -3,9 +3,12 @@ const authenticator = (() => {
   let database;
   function open() {
     if (!database) database=new Promise((resolve,reject)=>{
-      const req=indexedDB.open("pautofill-authenticator",1);
-      req.onupgradeneeded=()=>req.result.createObjectStore("accounts",{keyPath:"id"}).createIndex("owner","owner");
-      req.onsuccess=()=>resolve(req.result);
+      const req=indexedDB.open("pautofill-authenticator",2);
+      req.onupgradeneeded=event=>{
+        if(event.oldVersion<1)req.result.createObjectStore("accounts",{keyPath:"id"}).createIndex("owner","owner");
+        if(event.oldVersion<2)req.result.createObjectStore("sync",{keyPath:"owner"});
+      };
+      req.onsuccess=()=>{req.result.onversionchange=()=>{req.result.close();database=undefined;};resolve(req.result);};
       req.onerror=()=>{database=null;reject(req.error);};
     });
     return database;
@@ -36,7 +39,7 @@ const authenticator = (() => {
     const hash={SHA1:"SHA-1",SHA256:"SHA-256",SHA512:"SHA-512"}[(q.get("algorithm")??"SHA1").toUpperCase()];
     if (!name) throw new AuthenticatorInputError("The authenticator link is missing its account label.");
     if (!/^[A-Z2-7]{2,1024}$/.test(secret)) throw new AuthenticatorInputError("The link needs a Base32 setup key.");
-    if (![6,8].includes(digits)) throw new AuthenticatorInputError("Only 6- and 8-digit codes are supported.");
+    if (![6,7,8].includes(digits)) throw new AuthenticatorInputError("Choose 6, 7, or 8 digits.");
     if (!Number.isSafeInteger(period) || period<1 || period>3600) throw new AuthenticatorInputError("The code period must be 1 to 3600 seconds.");
     if (!hash) throw new AuthenticatorInputError("Use SHA1, SHA256 or SHA512.");
     const bits=[...secret].map(c=>"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5,"0")).join("");
@@ -63,13 +66,32 @@ const authenticator = (() => {
   }
   return {parse,parseInput,origin,generate,
     list:owner=>run("readonly",s=>s.index("owner").getAll(owner)),
-    saveAll:entries=>run("readwrite",store=>{
+    saveAll:entries=>navigator.locks.request("authenticator-writes",()=>run("readwrite",store=>{
       let last;
       for(const entry of entries) last=store.add(entry);
       return last;
-    }),
-    save:entry=>run("readwrite",s=>s.put(entry)),
-    remove:id=>run("readwrite",s=>s.delete(id))
+    })),
+    save:entry=>navigator.locks.request("authenticator-writes",()=>run("readwrite",s=>s.put(entry))),
+    remove:id=>navigator.locks.request("authenticator-writes",()=>run("readwrite",s=>s.delete(id))),
+    async baseline(owner) {
+      const db=await open();
+      return new Promise((resolve,reject)=>{
+        const req=db.transaction("sync").objectStore("sync").get(owner);
+        req.onsuccess=()=>resolve(req.result?.hashes ?? {});
+        req.onerror=()=>reject(req.error);
+      });
+    },
+    async applySync(owner,previous,restored,hashes) {
+      const db=await open();
+      return new Promise((resolve,reject)=>{
+        const tx=db.transaction(["accounts","sync"],"readwrite"), store=tx.objectStore("accounts");
+        for(const entry of previous)store.delete(entry.id);
+        for(const entry of restored)store.add({...entry,owner});
+        tx.objectStore("sync").put({owner,hashes});
+        tx.oncomplete=resolve;
+        tx.onabort=()=>reject(tx.error);
+      });
+    }
   };
 })();
 

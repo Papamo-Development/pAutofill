@@ -3,7 +3,7 @@ const el=id=>document.getElementById(id);
 const status=text=>{el("status").textContent=text;};
 const site="https://www.papamo.dev", receiver="https://autofill.papamo.dev";
 let account, loginTab, exchanging=false, listener, code, codeTimer, linkTimer, expiredTimer;
-let earlySuggestion;
+let earlySuggestion, addingInbox=false;
 const sample = el("test-code");
 function renderDigits() {
   sample.value = sample.value.replace(/\D/g,"");
@@ -29,7 +29,26 @@ function step(name) {
     const list = el(name === "email" ? "email-inboxes" : "verified-inboxes");
     list.replaceChildren(...inboxes.map(address => {
       const row = document.createElement("li");
-      row.textContent = address;
+      const label=document.createElement("span");
+      label.textContent=address;
+      const remove=document.createElement("button");
+      remove.type="button";
+      remove.className="remove-inbox";
+      remove.textContent="−";
+      remove.setAttribute("aria-label","Remove "+address);
+      remove.onclick=()=>{
+        if(!window.confirm("Remove "+address+" from verified inboxes on this device? Your email provider’s forwarding settings will stay in place."))return;
+        localStorage.removeItem("verifiedInbox:"+account.subject+":"+address);
+        if(!verifiedInboxes().length){
+          if(localStorage.getItem("emailVerifiedFor")===account.subject)localStorage.removeItem("emailVerifiedFor");
+          void listen(true);
+        }else{
+          step(name);
+          status("Removed "+address+".");
+          (list.querySelector("button") ?? el("manage")).focus();
+        }
+      };
+      row.append(label,remove);
       return row;
     }));
     el("existing-inboxes").hidden = !inboxes.length;
@@ -61,6 +80,7 @@ el("confirm").addEventListener("destination-opened",()=>{
   el("gmail-state").textContent="Choose Confirm in the Google tab.";
 });
 function stop() {
+  el("retry").hidden=true;
   earlySuggestion=undefined;
   window.setupAutofill.clear();
   el("test-code").value="";
@@ -76,10 +96,19 @@ function stop() {
 function clearAccount() {
   stop();clearTimeout(expiredTimer);account=undefined;step("signin");
 }
-async function advance() {
+async function advance(autoConnect=false) {
   if (!account || account.expires<=Date.now()) {clearAccount();return;}
   const {pair}=await api.storage.session.get("pair");
-  if(pair?.server!=="https://na.sms.papamo.dev/free/v1" || pair.subject!==account.subject) {step("sms");return;}
+  if(pair?.server!=="https://na.sms.papamo.dev/free/v1" || pair.subject!==account.subject) {
+    step("sms");
+    const access={origins:[site+"/*","https://na.sms.papamo.dev/*"]};
+    if(autoConnect && await api.permissions.contains(access)){
+      status("Checking your pSMS inbox…");
+      if(!await api.runtime.sendMessage({type:"psms:signin",quiet:true}).catch(()=>false))
+        status("Choose Connect inbox to continue.");
+    }
+    return;
+  }
   if(listener)return;
   void listen();
 }
@@ -87,7 +116,7 @@ async function adopt(grant) {
   clearAccount();account=grant;
   if (!account || account.expires<=Date.now()) {clearAccount();return;}
   expiredTimer=setTimeout(()=>{clearAccount();status("Sign in again to keep receiving email.");},account.expires-Date.now());
-  await advance();
+  await advance(true);
 }
 el("login").onclick=async()=>{
   try{
@@ -133,6 +162,7 @@ api.storage.onChanged.addListener((changes,area)=>{
   }
 });
 async function listen(addInbox=false){
+  addingInbox=addInbox;
   stop();step(addInbox!==true && hasVerifiedEmail() ? "done" : "email");el("retry").hidden=true;status("Connecting your email alias…");
   const controller=listener=new AbortController();
   const post=(path,body)=>fetch(receiver+path,{method:"POST",headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},body:JSON.stringify({scope:"account",...body}),credentials:"omit",cache:"no-store",redirect:"error",signal:controller.signal});
@@ -171,7 +201,7 @@ async function listen(addInbox=false){
               }
               el("test-code").value="";el("test-email").value="";
               localStorage.setItem("emailVerifiedFor",account.subject);
-              clearConfirmation();step("done");status("Email autofill verified.");
+              addingInbox=false;clearConfirmation();step("done");status("Email autofill verified.");
             } catch {if(!controller.signal.aborted)status("Verification failed. Send a new test code.");}
           });
           renderDigits();
@@ -195,7 +225,7 @@ async function listen(addInbox=false){
       if(buffer.length>16384)throw Error();
     }
     throw Error();
-  }catch{if(!controller.signal.aborted){stop();step("email");el("retry").hidden=false;status("Disconnected. Reconnect before requesting another code.");}}
+  }catch{if(!controller.signal.aborted){stop();step(!addingInbox && hasVerifiedEmail()?"done":"email");el("retry").hidden=false;status("Disconnected. Reconnect before requesting another code.");}}
 }
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(!sender.tab && sender.id===api.runtime.id && msg?.type==="setup:sms-mismatch")status("The inbox belongs to a different account. Sign in to pSMS with the same Papamo account and retry.");
@@ -242,11 +272,12 @@ el("test-form").onsubmit=async event=>{
 el("manage").onclick=()=>{void listen(true);};
 el("skip-inbox").onclick=()=>{
   if(!hasVerifiedEmail())return;
+  addingInbox=false;
   clearConfirmation();
   step("done");
   el("manage").focus();
 };
-el("retry").onclick=()=>{void listen(hasVerifiedEmail());};
+el("retry").onclick=()=>{void listen(addingInbox);};
 el("logout").onclick=async()=>{clearAccount();await api.storage.session.remove(["autofillAccount","pair","signin"]);status("Disconnected from this browser.");};
 window.addEventListener("pagehide",stop);
 api.storage.session.get("autofillAccount").then(({autofillAccount})=>adopt(autofillAccount));

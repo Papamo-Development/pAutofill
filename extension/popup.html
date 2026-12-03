@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <title>pAutofill</title>
   <link rel="stylesheet" href="popup.css">
-<link rel="stylesheet" href="actions.css"></head>
+<link rel="stylesheet" href="actions.css"><link rel="icon" href="icon.png"></head>
 <body>
   <header>
-    <h1><a class="brand" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><span class="brand-mark" aria-hidden="true">↳</span>pAutofill</a></h1>
+    <h1><a class="brand" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><img src="icon.png" width="26" height="26" alt="">pAutofill</a></h1>
     <a class="guide" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer">Guide <svg class="icon" aria-hidden="true"><use href="popup-icons.svg#external-link"></use></svg></a>
   </header>
 
@@ -26,8 +26,13 @@
         <label>Title<input id="auth-title" maxlength="120" placeholder="e.g. Work account"></label>
         <label>Setup key or authenticator link<input id="auth-secret" type="password" autocomplete="off" spellcheck="false"></label>
         <label>Or import QR images or a backup<input id="qr" type="file" multiple accept="image/png,image/jpeg,image/webp,.json,.2fas,.txt,.csv,.1pux"></label>
+        <fieldset id="auth-timing" class="auth-timing">
+          <legend>Code settings</legend>
+          <label>Digits<select name="digits"><option selected>6</option><option>7</option><option>8</option></select></label>
+          <label>Period (seconds)<input name="period" type="number" min="1" max="3600" step="1" required value="30"></label>
+        </fieldset>
         <div id="auth-sites"></div>
-        <label class="export-choice"><input type="checkbox" id="allow-export">Allow future export of these accounts</label>
+        <label class="export-choice"><input type="checkbox" id="allow-export">Allow encrypted sync and export</label>
         </div>
         <div class="auth-footer"><p id="import-error" role="alert"></p>
           <div class="form-actions"><button class="primary">Add authenticator</button><button type="button" id="auth-cancel">Cancel</button></div>
@@ -35,15 +40,19 @@
       </form><p id="auth-status" role="status"></p>
     </div>
     <div id="settings-pane" role="tabpanel" aria-labelledby="tab-settings" hidden>
-    <a class="plus-banner" href="https://www.papamo.dev/login?product=psms-plus" target="_blank" rel="noreferrer"><strong>Get Papamo Plus ↗</strong><span>$3 USD/month for pSMS and pAutofill</span></a>
+    <a class="plus-banner" href="https://www.papamo.dev/login?product=psms-plus" target="_blank" rel="noreferrer"><strong>Get Papamo Plus ↗</strong><span>$3 USD/month for pSMS and pAutofill</span><small>Your subscription helps keep both services running for free users.</small></a>
     <section class="panel settings-rows"><h2>Account settings</h2>
       <ul class="settings-list">
         <li id="email-section"><button class="choice" id="email"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#external-link"></use></svg>Continue setup</button></li>
         <li><button class="choice" id="copy-alias" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#copy"></use></svg>Copy email alias</button></li>
         <li><button class="choice" id="manage-inboxes" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#mail"></use></svg>Manage email inboxes</button></li>
+        <li id="vault-settings" hidden><button class="choice" id="vault-sync"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#shield-check"></use></svg><span id="vault-label">Enable encrypted authenticator sync</span></button>
+          <small>Uses your pSMS recovery kit. Only accounts enabled for export can sync.</small>
+          <button id="pause-sync" type="button" class="quiet" hidden>Pause sync on this device</button>
+          <p role="status" id="vault-status"></p></li>
         <li><button class="choice" id="export-auth" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#download"></use></svg>Export authenticators</button></li>
         <li id="signed-in" hidden><a class="choice" href="https://www.papamo.dev/sms/inbox" target="_blank" rel="noreferrer"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#message-square"></use></svg><span>Text messages<small id="who"></small></span></a></li>
-        <li id="site" hidden><button id="enable" class="choice">Turn off on this site</button></li>
+        <li id="site" hidden><button id="enable" class="choice">Turn on for this site</button></li>
         <li><button id="lock" class="choice" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#logout"></use></svg>Disconnect pSMS</button></li>
         <li><button class="choice" id="account-logout" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#logout"></use></svg>Log out of Papamo</button></li>
       </ul>

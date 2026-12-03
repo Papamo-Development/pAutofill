@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("match.js","totp.js");
+if (typeof importScripts === "function") importScripts("match.js","totp.js","vault.js");
 const api = globalThis.browser ?? chrome;
 // 0.3 and earlier added a script per site you enabled; every site now gets one from the
 // manifest, so drop the old ones.
@@ -10,7 +10,6 @@ async function authorizedPair(sender) {
   if (sender.frameId !== 0 || !sender.tab?.active || !sender.url) return null;
   const site = new URL(sender.url);
   if (site.protocol !== "https:" || !await api.permissions.contains({origins:[site.protocol+"//"+site.hostname+"/*"]})) return null;
-  // On everywhere except the sites you turned it off for.
   // A code tagged for this site (@site #code) wins; otherwise any recent code is offered.
   const {blockedSites=[],server} = await api.storage.local.get(["blockedSites","server"]);
   if (blockedSites.includes(site.origin) || !server) return null;
@@ -52,9 +51,12 @@ async function suggest(sender, offer) {
   if (offer) return api.runtime.sendMessage({type:"email:redeem",origin,offer}).catch(()=>null);
   const email = await api.runtime.sendMessage({type:"email:read",origin}).catch(()=>null);
   const entries=await linkedAuthenticators(origin);
-  const options=entries.map(entry=>({offer:"totp:"+entry.id,authenticatorName:entry.name,expires:Date.now()+60000}));
   const other=email?.expires > Date.now() ? email : await smsSuggestion(sender).catch(()=>null);
-  if(other) options.unshift(other);
+  const now=Date.now();
+  const options=await Promise.all(entries.map(async entry=>({
+    ...await authenticator.generate(entry,now), offer:"totp:"+entry.id, authenticatorName:entry.name
+  })));
+  if(other?.expires>now) options.unshift(other);
   if(!options.length)return null;
   return {...options[0],alternatives:options.slice(1)};
 }
@@ -130,10 +132,17 @@ const hostedApi = "https://na.sms.papamo.dev/free/v1";
 api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== "psms:signin" || ![api.runtime.getURL("popup.html"),api.runtime.getURL("setup.html")].includes(sender.url)) return false;
   (async () => {
-    const tab = await api.tabs.create({url:"about:blank",active:true});
-    await api.storage.session.set({signin:{id:tab.id, setupTab:sender.url===api.runtime.getURL("setup.html")?sender.tab?.id:null, subject:sender.url===api.runtime.getURL("setup.html")?(await api.storage.session.get("autofillAccount")).autofillAccount?.subject:null, expires:Date.now()+600000}});
-    await api.tabs.update(tab.id,{url:hostedInbox,active:true});
-    await api.windows.update(tab.windowId,{focused:true});
+    const quiet=msg.quiet===true && sender.url===api.runtime.getURL("setup.html");
+    const {autofillAccount:account,signin:pending}=await api.storage.session.get(["autofillAccount","signin"]);
+    if(quiet && (!account || account.expires<=Date.now()))throw Error();
+    if(pending?.setupTab===sender.tab?.id && pending?.subject===account?.subject && pending?.expires>Date.now()){
+      const existing=await api.tabs.get(pending.id).catch(()=>null);
+      if(existing){if(!quiet)await showTab(existing.id);return;}
+    }
+    const tab = await api.tabs.create({url:"about:blank",active:!quiet});
+    await api.storage.session.set({signin:{id:tab.id, setupTab:sender.url===api.runtime.getURL("setup.html")?sender.tab?.id:null, subject:sender.url===api.runtime.getURL("setup.html")?account?.subject:null, expires:Date.now()+600000}});
+    await api.tabs.update(tab.id,{url:hostedInbox});
+    if(!quiet)await api.windows.update(tab.windowId,{focused:true});
   })().then(()=>reply(true),()=>reply(false));
   return true;
 });
@@ -181,9 +190,9 @@ api.tabs.onUpdated.addListener(async (id, change, tab) => {
       await showTab(signin.setupTab);return;
     }
     await api.storage.local.set({server:hostedApi});
-    await api.storage.session.set({pair:{key:result.key,token:result.token,server:hostedApi,subject:String(result.subject??""),username:result.username}});
+    await api.storage.session.set({pair:{personalKit:result.personalKit===true,key:result.key,token:result.token,server:hostedApi,subject:String(result.subject??""),username:result.username}});
     await api.storage.session.remove("signin");
-    if(signin.setupTab)await showTab(signin.setupTab);
+    if(signin.setupTab && (await api.tabs.get(id)).active)await showTab(signin.setupTab);
     if (quiet?.state === "connected" || signin.setupTab) {
       // Connected without needing you: close the quiet tab.
       await api.tabs.remove(id).catch(()=>{});
@@ -241,5 +250,21 @@ api.runtime.onMessage.addListener((msg,sender,reply)=>{
     await api.windows.update(tab.windowId,{focused:true});
     return true;
   })().then(reply,()=>reply(false));
+  return true;
+});
+
+const syncAlarm="pautofill-vault-sync";
+function scheduleVaultSync(){
+  api.alarms.create(syncAlarm,{periodInMinutes:5});
+}
+api.runtime.onInstalled.addListener(scheduleVaultSync);
+api.runtime.onStartup.addListener(scheduleVaultSync);
+api.alarms.onAlarm.addListener(alarm=>{
+  if(alarm.name===syncAlarm)void authVault.synchronize().catch(()=>{});
+});
+api.runtime.onMessage.addListener((msg,sender,reply)=>{
+  if(msg?.type!=="vault:sync" || sender.id!==api.runtime.id || sender.url!==api.runtime.getURL("popup.html"))return false;
+  authVault.synchronize(msg.enable===true).then(message=>reply({message}),
+    ()=>reply({message:"Sync unavailable. Your authenticators are still on this device."}));
   return true;
 });

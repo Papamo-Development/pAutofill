@@ -11,14 +11,16 @@ function show(pair){
   const connected=!!pair;
   el("signed-out").hidden=connected||custom;
   el("custom").hidden=connected||!custom;
-  const verified=popupAccount && pair?.subject===popupAccount.subject && localStorage.getItem("emailVerifiedFor")===popupAccount.subject;
+  const verified=popupAccount && pair?.subject===popupAccount.subject && (localStorage.getItem("emailVerifiedFor")===popupAccount.subject || Object.keys(localStorage).some(key=>key.startsWith("verifiedInbox:"+popupAccount.subject+":")));
   el("copy-alias").hidden=!popupAccount;el("export-auth").hidden=!popupAccount;
   el("email-section").hidden=!!verified || (custom&&!connected);
   el("manage-inboxes").hidden=!verified;
   el("account-logout").hidden=!popupAccount;
   if(!tabChosen) selectPane(connected?"codes":"settings");
+  el("vault-settings").hidden=!popupAccount;
+  void updateSyncControls();
   el("signed-in").hidden=!connected;
-  el("site").hidden=!connected;
+  el("site").hidden=!tabOrigin();
   el("lock").hidden=!connected;
   // Back from the self-hosted form to the two choices.
   el("mode").hidden=connected||!custom;
@@ -77,9 +79,9 @@ el("connect").onclick=async()=>{
   try{
     const u=new URL(el("server").value);
     if(u.username||u.password||u.search||u.hash||!(u.protocol==="https:" || (u.protocol==="http:" && u.hostname==="127.0.0.1")))throw Error();
+    if(!await api.permissions.request({origins:[u.protocol+"//"+u.hostname+"/*"]}))return;
     const key=await customKey(el("key").value),token=el("token").value.trim();
     if(!key || !/^[a-f\d]{64}$/i.test(token)){status("Enter your 12-word backup or original key and a browser autofill token.");return}
-    if(!await api.permissions.request({origins:[u.protocol+"//"+u.hostname+"/*"]}))return;
     const server=u.href.replace(/\/+$/,"");
     const r=await fetch(server+"/otp/recent",{headers:{Authorization:"Bearer "+token},redirect:"error",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(5000)});
     if(!r.ok){status("Connection denied. Check the server and the Browser autofill token.");return}
@@ -100,6 +102,7 @@ el("enable").onclick=async()=>{
     blockedSites=blockedSites.filter(s=>s!==origin);
     if(off)blockedSites.push(origin);
     await api.storage.local.set({blockedSites});
+    if(off)await api.tabs.sendMessage(currentTab.id,{type:"site:disabled"}).catch(()=>{});
     showSite();
     status(off?"Off on this site.":"On for this site again.");
   }catch{status("Could not change this site. Try again.")}
@@ -178,6 +181,18 @@ document.addEventListener("keydown", event=>{
   // Move focus before the browser inserts the character, including a composed accent.
   el("search-codes").focus();
 });
+function totpClock(period, expires) {
+  const clock=document.createElement("span");
+  clock.className="source totp-clock";
+  clock.setAttribute("role","img");
+  const label="Code refreshes at "+new Date(expires).toLocaleTimeString();
+  clock.title=label;
+  clock.setAttribute("aria-label",label);
+  clock.style.setProperty("--period",period+"s");
+  clock.style.setProperty("--elapsed",Math.min(0,expires-period*1000-Date.now())+"ms");
+  clock.append(popupIcon("shield-check"));
+  return clock;
+}
 let renderGeneration=0, expiryTimer;
 async function renderRecent() {
   const generation=++renderGeneration;
@@ -240,7 +255,12 @@ async function renderRecent() {
       if(row.expires<=Date.now()){copy.disabled=true;time.textContent+=" · Copy expired";}
       info.append(time);
     }
-    const badge=document.createElement("span");badge.className=row.source==="SMS"?"source sms":"source";badge.append(popupIcon(row.entry?"shield-check":row.source==="SMS"?"message-square":"mail"));li.append(badge,info,copy);list.append(li);
+    const badge=row.entry ? totpClock(row.entry.period,row.expires) : document.createElement("span");
+    if(!row.entry){
+      badge.className=row.source==="SMS"?"source sms":"source";
+      badge.append(popupIcon(row.source==="SMS"?"message-square":"mail"));
+    }
+    li.append(badge,info,copy);list.append(li);
   }
   const now=Date.now();
   const deadlines=rows.map(row=>row.entry || row.expires>now ? row.expires : row.receivedAt+recentCodes.retention);
@@ -347,8 +367,16 @@ function actionIcon(icon,label) {
   button.type="button";button.title=label;button.setAttribute("aria-label",label);
   button.append(popupIcon(icon));return button;
 }
+const timing=el("auth-timing");
+function updateTimingVisibility(){
+  const text=el("auth-secret").value.trim();
+  const manual=!el("qr").files.length && /^[a-z2-7\s=]*$/i.test(text);
+  timing.hidden=timing.disabled=!manual;
+}
+el("qr").addEventListener("change",updateTimingVisibility);
 let suggestedTitle="";
 el("auth-secret").addEventListener("input",()=>{
+  updateTimingVisibility();
   const title=el("auth-title");
   let label="";
   try {
@@ -361,6 +389,7 @@ el("auth-secret").addEventListener("input",()=>{
   suggestedTitle=label;
 });
 el("auth-add").onclick=()=>{
+  updateTimingVisibility();
   el("import-error").textContent="";
   authRender++;clearTimeout(authTimer);el("auth-list").hidden=true;el("auth-form").hidden=false;
   el("auth-add").hidden=true;el("auth-status").textContent="";
@@ -383,7 +412,7 @@ async function showAuthenticator() {
   for(const entry of entries.sort((a,b)=>a.name.localeCompare(b.name))) {
     const row=document.createElement("li"),info=document.createElement("div");
     const title=document.createElement("small"),value=document.createElement("strong");
-    title.textContent=entry.name;info.append(title,value);codes.push({entry,value});
+    title.textContent=entry.name;info.append(title,value);codes.push({entry,value,row});
     const copy=actionIcon("copy","Copy code for "+entry.name), edit=actionIcon("edit","Edit "+entry.name);
     copy.onclick=async()=>{try{
       if(await authOwner()!==owner)return;
@@ -399,13 +428,18 @@ async function showAuthenticator() {
       for(const text of ["Save","Cancel","Remove"]){
         const button=document.createElement("button");button.textContent=text;button.type=text==="Save"?"submit":"button";
         if(text==="Cancel")button.onclick=showAuthenticator;
-        if(text==="Remove")button.onclick=async()=>{if(await authOwner()===owner && confirm("Remove this authenticator?")){await authenticator.remove(entry.id);await showAuthenticator();}};
+        if(text==="Remove")button.onclick=async()=>{if(await authOwner()===owner && confirm("Remove this authenticator?")){await authenticator.remove(entry.id);queueSync();await showAuthenticator();}};
         actions.append(button);
       }
-      form.append(label,links,actions);const item=document.createElement("li");item.append(form);list.append(item);name.focus();
+      const settings=timing.cloneNode(true);
+      settings.removeAttribute("id");
+      settings.hidden=settings.disabled=false;
+      const digits=settings.querySelector('[name="digits"]'),period=settings.querySelector('[name="period"]');
+      digits.value=String(entry.digits);period.value=String(entry.period);
+      form.append(label,settings,links,actions);const item=document.createElement("li");item.append(form);list.append(item);name.focus();
       form.onsubmit=async event=>{event.preventDefault();try{
         if(await authOwner()!==owner || !name.value.trim())return;
-        await authenticator.save({...entry,name:name.value.trim(),sites:sitesFrom(links)});await showAuthenticator();
+        await authenticator.save({...entry,name:name.value.trim(),digits:Number(digits.value),period:period.valueAsNumber,sites:sitesFrom(links)});queueSync();await showAuthenticator();
       }catch{el("auth-status").textContent="Check the title and site addresses.";}};
     };
     row.append(info,copy,edit);list.append(row);
@@ -415,8 +449,15 @@ async function showAuthenticator() {
     if(await authOwner()!==owner){await showAuthenticator();return;}
     const now=Date.now();
     let expires=Infinity;
-    for(const {entry,value} of codes){
-      const result=await authenticator.generate(entry,now);value.textContent=result.code;expires=Math.min(expires,result.expires);
+    for(const item of codes){
+      const {entry,value,row}=item;
+      const result=await authenticator.generate(entry,now);value.textContent=result.code;
+      if(item.expires!==result.expires){
+        row.querySelector(".totp-clock")?.remove();
+        row.prepend(totpClock(entry.period,result.expires));
+        item.expires=result.expires;
+      }
+      expires=Math.min(expires,result.expires);
     }
     if(generation===authRender) authTimer=setTimeout(refresh,Math.max(1,expires-Date.now()));
   }
@@ -455,7 +496,12 @@ el("auth-form").onsubmit=async event=>{
       else if(/\.(json|2fas|txt|csv)$/i.test(file.name)) inputs.push(await file.text());
       else inputs.push(await readQr(file));
     }
-    if(text) inputs.push(text);
+    if(text && !timing.disabled){
+      const secret=text.replace(/\s/g,"");
+      const params=new URLSearchParams({secret,digits:timing.querySelector("select").value,period:timing.querySelector("input").value});
+      const name=title || (sites.length ? new URL(sites[0]).hostname : "Authenticator");
+      inputs.push("otpauth://totp/"+encodeURIComponent(name)+"?"+params);
+    }else if(text) inputs.push(text);
     const entries=[], parts=[];
     let skipped=0;
     for(const input of inputs){
@@ -469,6 +515,7 @@ el("auth-form").onsubmit=async event=>{
     if(await authOwner()!==owner)return;
     fallback="Could not save to browser storage. Try again.";
     await authenticator.saveAll(entries.map(entry=>({...entry,owner,name:bulk ? entry.name : title || entry.name,sites:bulk ? [] : sites})));
+    queueSync();
     el("auth-form").reset();el("auth-sites").replaceChildren();
     await showAuthenticator();
     el("auth-status").textContent=entries.length+" imported."+ (parts.length?" Transfer parts "+parts.join(", ")+".":"")+
@@ -502,3 +549,35 @@ el("export-auth").onclick=async()=>{
   }catch{status("Could not export authenticator accounts.");}
 };
 loadingButton("export-auth");
+
+async function updateSyncControls(){
+  const owner=popupAccount?.subject;
+  if(!owner)return;
+  const pref="authVaultEnabled:"+owner;
+  const enabled=!!(await api.storage.local.get(pref))[pref];
+  if(popupAccount?.subject!==owner)return;
+  el("pause-sync").hidden=!enabled;
+  el("vault-label").textContent=enabled?"Sync authenticators now":"Enable encrypted authenticator sync";
+  if(el("auth-form").hidden)el("allow-export").defaultChecked=enabled;
+}
+function queueSync(){
+  void api.runtime.sendMessage({type:"vault:sync"}).catch(()=>{});
+}
+el("vault-sync").onclick=async()=>{
+  const owner=popupAccount?.subject;
+  if(!owner)return;
+  el("vault-status").textContent="Syncing…";
+  try{
+    const result=await api.runtime.sendMessage({type:"vault:sync",enable:true});
+    if(await authOwner()!==owner)return;
+    el("vault-status").textContent=result.message;
+    await updateSyncControls();
+  }catch{el("vault-status").textContent="Could not reach sync. Try again.";}
+};
+loadingButton("vault-sync");
+el("pause-sync").onclick=async()=>{
+  const owner=await authOwner();
+  if(!owner)return;
+  await navigator.locks.request("authenticator-writes",()=>api.storage.local.remove("authVaultEnabled:"+owner));
+  await updateSyncControls();el("vault-status").textContent="Sync paused on this device.";
+};

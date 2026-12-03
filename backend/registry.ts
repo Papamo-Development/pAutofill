@@ -1,3 +1,4 @@
+import { authenticatorVault } from "./vault";
 import { setupVerification } from "./setup-verification";
 import { liveDelivery } from "./delivery";
 import { Database } from "bun:sqlite";
@@ -21,6 +22,7 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
       owner INTEGER NOT NULL REFERENCES owners(id), origin TEXT NOT NULL,
       address TEXT NOT NULL UNIQUE, PRIMARY KEY(owner, origin)
     );`);
+  const vault = authenticatorVault(db);
   const byOrigin = db.query<{address: string}, [number, string]>(
     "SELECT address FROM aliases WHERE owner=? AND origin=?");
   const reserve = db.transaction((owner: number, origin: string) => {
@@ -38,7 +40,7 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
     db.run("INSERT INTO browser_owners(owner) VALUES (?)", [inserted.lastInsertRowid]);
     return token;
   });
-  const exchange = db.transaction((subject: string) => {
+  const exchange = db.transaction((subject: string, plus: boolean) => {
     let owner = db.query<{id:number},[string]>("SELECT owner AS id FROM accounts WHERE subject=?").get(subject);
     if (!owner) {
       const record = db.run("INSERT INTO owners(token_hash) VALUES (?)",[digest(randomBytes(32).toString("hex"))]);
@@ -49,7 +51,8 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
     const expires = Date.now()+86400000;
     db.run("DELETE FROM account_sessions WHERE expires<=?",[Date.now()]);
     db.run("INSERT INTO account_sessions VALUES (?,?,?)",[digest(token),owner.id,expires]);
-    return {token,expires};
+    if (plus) db.run("INSERT INTO plus_sessions VALUES (?)",[digest(token)]);
+    return {token,expires,plus};
   });
   const delivery = liveDelivery();
   return {
@@ -75,16 +78,17 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
           return new Response(null,{status:401});
         const body = await request.json().catch(()=>null);
         if (typeof body?.subject !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(body.subject)) return new Response(null,{status:400});
-        return Response.json(exchange.immediate(body.subject),{headers:{"Cache-Control":"no-store"}});
+        return Response.json(exchange.immediate(body.subject, body.plus === true),{headers:{"Cache-Control":"no-store"}});
       }
       if (pathname === "/v1/browser" && hostedEnrollment && request.method === "POST")
         return Response.json({token:enroll.immediate()}, {status:201,headers:{"Cache-Control":"no-store"}});
-      if (pathname !== "/v1/aliases" && pathname !== "/v1/listen" && pathname !== "/v1/setup/finish" && pathname !== "/v1/setup/test" && pathname !== "/v1/setup/verify") return new Response(null, { status: 404 });
-      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+      if (pathname !== "/v1/authenticator-vault" && pathname !== "/v1/aliases" && pathname !== "/v1/listen" && pathname !== "/v1/setup/finish" && pathname !== "/v1/setup/test" && pathname !== "/v1/setup/verify") return new Response(null, { status: 404 });
+      if (pathname !== "/v1/authenticator-vault" && request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("authorization") ?? "")?.[1];
       const session = token && db.query<{id:number,expires:number},[string,number]>("SELECT owner AS id,expires FROM account_sessions WHERE token_hash=? AND expires>?").get(digest(token),Date.now());
       const owner = session || token && db.query<{id: number}, [string]>("SELECT id FROM owners WHERE token_hash=?").get(digest(token));
       if (!owner) return new Response(null, { status: 401 });
+      if (pathname === "/v1/authenticator-vault") return session && token ? vault(request,session.id,digest(token)) : new Response(null,{status:403});
       if (pathname === "/v1/setup/test" || pathname === "/v1/setup/verify") {
         if (!session) return new Response(null,{status:403});
         const alias = byOrigin.get(owner.id,"account");

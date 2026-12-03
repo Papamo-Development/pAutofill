@@ -23,13 +23,15 @@
   // A box asking for a texted code: marked as one (autocomplete="one-time-code"), labelled like
   // one, a short numeric box, or a row of one-digit boxes. Promo, gift and postal codes are not.
   function eligible(el){
-    if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly || el.value || !TEXTLIKE.includes(el.type)) return false;
+    if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly || !TEXTLIKE.includes(el.type)) return false;
+    if (el.value && !/^\d{1,8}$/.test(el.value)) return false;
     if (el.autocomplete.split(/\s+/).includes("one-time-code")) return true;
+    if (el.value && el.type==="password") return false;
     const label=[el.name,el.id,el.placeholder,el.getAttribute("aria-label"),el.getAttribute("aria-labelledby")&&document.getElementById(el.getAttribute("aria-labelledby"))?.textContent,...[...(el.labels??[])].map(l=>l.textContent)].join(" ");
     if (/promo|coupon|discount|gift|voucher|referral|invite|zip|postal|postcode|country|area|captcha|search|card|cvv|cvc/i.test(label)) return false;
     if (boxes(el)) return true;
     if (/\botp\b|one[-_ ]?time|verif\w*|security[-_ ]?code|auth\w*[-_ ]?code|passcode|\b2fa\b|\bmfa\b|\bpin\b|sms[-_ ]?code|\bcode\b/i.test(label)) return true;
-    return el.inputMode==="numeric" && el.maxLength>=4 && el.maxLength<=8;
+    return !el.value && el.inputMode==="numeric" && el.maxLength>=4 && el.maxLength<=8;
   }
   const pause=()=>new Promise(done=>setTimeout(done,30));
   const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;
@@ -78,6 +80,10 @@
       }
       // One field, or boxes the page moves between itself: type it, following the page's focus.
       el.focus();
+      if(el.value){
+        whole(el,code);
+        return;
+      }
       for(const digit of code){
         const active=document.activeElement;
         const box=active instanceof HTMLInputElement && TEXTLIKE.includes(active.type) ? active : el;
@@ -101,12 +107,13 @@
     host.style.setProperty("left",Math.max(4,Math.min(r.left,innerWidth-178))+"px","important");
     host.style.setProperty("top",(r.bottom+54<=innerHeight?r.bottom+5:Math.max(4,r.top-51))+"px","important");
   }
-  function display(el,data,onFilled){
+  function display(el,data,onFilled,onExpiry){
     host?.remove(); clearTimeout(expiresTimer);
     host=document.createElement("span");
     host.style.cssText="all:initial!important;position:fixed!important;z-index:2147483647!important";
     const root=host.attachShadow({mode:"closed"});
-    for(const option of [data,...(data.alternatives??[])]) {
+    const options=[data,...(data.alternatives??[])];
+    for(const option of options) {
     const button=document.createElement("button");
     button.type="button";
     button.style.cssText="display:grid;gap:2px;min-width:144px;max-width:250px;padding:6px 14px;border:1px solid #c4c5cb;border-radius:9px;background:#f7f6fb;color:#202126;box-shadow:0 3px 12px #1414222b;font:500 12px system-ui;cursor:pointer";
@@ -114,7 +121,7 @@
     const caption=document.createElement("span");
     caption.textContent=option.authenticatorName?"Authenticator · "+option.authenticatorName:option.offer?"Email code received":(option.verified?"Autofill from ":"Code from ")+option.sender;
     const code=document.createElement("strong");
-    code.textContent=option.offer?"Fill on "+location.hostname:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code;
+    code.textContent=option.offer && !option.authenticatorName?"Fill on "+location.hostname:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code;
     code.style.cssText="font:600 17px system-ui;font-variant-numeric:tabular-nums";
     button.append(caption,code);
     button.onpointerdown=e=>e.preventDefault();
@@ -129,7 +136,12 @@
     root.append(button);
     }
     document.documentElement.append(host);position();
-    expiresTimer=setTimeout(clear,Math.max(0,data.expires-Date.now()));
+    const expires=Math.min(...options.map(option=>option.expires));
+    expiresTimer=setTimeout(()=>{
+      if(!onExpiry){clear();return;}
+      host?.remove();host=null;
+      void onExpiry();
+    },Math.max(0,expires-Date.now()));
   }
   const dismissed=new WeakSet();
   const isSetupPage = location.href.split(/[?#]/)[0] === api.runtime.getURL("setup.html");
@@ -149,7 +161,7 @@
     return;
   }
   let refreshEmail;
-  api.runtime.onMessage.addListener(msg=>{if(msg?.type==="email:refresh")refreshEmail?.()});
+  api.runtime.onMessage.addListener(msg=>{if(msg?.type==="site:disabled")clear();if(msg?.type==="email:refresh")refreshEmail?.()});
   function focus(el){
     if(el===host || filling)return;
     clear();
@@ -164,7 +176,7 @@
         fetching=true;
         const data=await api.runtime.sendMessage({type:"psms:suggest"});
         if(current!==generation)return;
-        if(data && data.expires>Date.now())display(el,data);else{host?.remove();host=null}
+        if(data && data.expires>Date.now())display(el,data,undefined,check);else{host?.remove();host=null}
       }catch{if(current===generation)clear()} finally {fetching=false; if(dirty && current===generation){dirty=false;void check()}}
     }
     function poll() {
@@ -206,7 +218,18 @@
   new MutationObserver(later).observe(document.documentElement,{childList:true,subtree:true});
   document.addEventListener("focusin",e=>{if(e.target===host || filling)return;dismissed.delete(e.target);if(eligible(e.target) && e.target!==field)focus(e.target)},true);
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")later();else clear()});
-  document.addEventListener("input",e=>{if(e.target===field && field.value)clear()},true);
+  document.addEventListener("input",e=>{
+    if(filling)return;
+    if(e.target===field){dismissed.add(field);clear();}
+    if(e.target===document.activeElement && !e.target.value && eligible(e.target)){
+      dismissed.delete(e.target);focus(e.target);
+    }
+  },true);
+  document.addEventListener("click",e=>{
+    if(!filling && eligible(e.target) && e.target!==field){
+      dismissed.delete(e.target);focus(e.target);
+    }
+  },true);
   document.addEventListener("keydown",e=>{if(e.key==="Escape" && field){dismissed.add(field);clear()}},true);
   window.addEventListener("pagehide",clear);
   window.addEventListener("resize",position);

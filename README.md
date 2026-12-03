@@ -61,3 +61,9 @@ SQLite holds only owner credential digests, IDs, origins and alias addresses. Du
 Run `bun test` and `python3 scripts/package.py`. The repository inherits the pSMS AGPL license and retains the bundled wordlist's license.
 
 Hosted onboarding requires a sample email after the Gmail setup step. Configure the receiver with a Resend sending key in `RESEND_API_KEY` authorized for `autofill-test@papamo.dev`. Set the user's Gmail filter to include that sender. The recipient address goes to Resend for delivery and is not written to the alias database. The server keeps a five-minute challenge in memory and validates a receipt delivered only over the account alias stream. Clicking the sample field's autofill suggestion completes setup.
+
+### Authenticator sync
+
+Papamo Plus members can enable encrypted sync in extension Settings on each browser. Connect the same personal pSMS inbox and unlock it through the existing recovery PDF or phrase flow. The extension derives a separate AES-GCM key from that archive key using HKDF; the vault service receives an encrypted snapshot and revision. Keep the original recovery kit. A different kit cannot unlock an existing backup.
+
+Only export-enabled authenticators participate. Older non-exportable keys must be reimported from their original setup material to opt in. Edits and removals sync on changes and every five minutes while the extension is running and signed in. Pausing stops sync for that browser. Offline edits merge on reconnection; concurrent different edits of the same account retain both versions.
