@@ -1,3 +1,4 @@
+import { testSender, testSubject } from "./setup-verification";
 import PostalMime from "postal-mime";
 import { SMTPServer } from "smtp-server";
 import type { openRegistry } from "./registry";
@@ -21,13 +22,22 @@ export async function readEvent(raw: Buffer) {
     }
     return;
   }
+  if (mail.subject === testSubject && mail.from?.address?.toLowerCase() === testSender) {
+    const match = /Your pAutofill setup code is (\d{6})\b/.exec(text);
+    if (match) return {kind:"setup-code" as const,value:match[1],sender:testSender};
+    return;
+  }
   const codes = new Set<string>();
   const keyword = "(?:verification code|security code|one[- ]time (?:code|password)|login code|sign[- ]in code|passcode|OTP|code)";
   for (const pattern of [
     new RegExp("\\b"+keyword+"(?:\\s+is)?[\\s:#-]{1,20}(\\d{4,8})\\b","gi"),
     new RegExp("\\b(\\d{4,8})\\s+is\\s+your\\s+"+keyword+"\\b","gi")
   ]) for (const match of text.matchAll(pattern)) codes.add(match[1]);
-  if (codes.size === 1) return {kind:"otp" as const,value:[...codes][0]};
+  if (codes.size === 1) {
+    const address = mail.from?.address;
+    const sender = address && address.length <= 254 && /^[^\s<>@]+@[^\s<>@]+$/.test(address) ? address : undefined;
+    return {kind:"otp" as const,value:[...codes][0],sender};
+  }
 }
 
 export function mailReceiver(registry: ReturnType<typeof openRegistry>, tls?: {key: Buffer, cert: Buffer}) {

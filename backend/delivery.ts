@@ -1,4 +1,4 @@
-type Event = {kind: "otp" | "gmail-confirmation", value: string};
+type Event = {kind: "otp" | "gmail-confirmation" | "setup-code", value: string, proof?: string, sender?: string};
 const encoder = new TextEncoder();
 const b64 = (data: ArrayBuffer | Uint8Array) => Buffer.from(new Uint8Array(data)).toString("base64");
 

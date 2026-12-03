@@ -96,31 +96,50 @@
     host.style.setProperty("left",Math.max(4,Math.min(r.left,innerWidth-178))+"px","important");
     host.style.setProperty("top",(r.bottom+54<=innerHeight?r.bottom+5:Math.max(4,r.top-51))+"px","important");
   }
-  function display(el,data){
+  function display(el,data,onFilled){
     host?.remove(); clearTimeout(expiresTimer);
     host=document.createElement("span");
     host.style.cssText="all:initial!important;position:fixed!important;z-index:2147483647!important";
     const root=host.attachShadow({mode:"closed"});
+    for(const option of [data,...(data.alternatives??[])]) {
     const button=document.createElement("button");
     button.type="button";
     button.style.cssText="display:grid;gap:2px;min-width:144px;max-width:250px;padding:6px 14px;border:1px solid #c4c5cb;border-radius:9px;background:#f7f6fb;color:#202126;box-shadow:0 3px 12px #1414222b;font:500 12px system-ui;cursor:pointer";
     if(matchMedia("(prefers-color-scheme: dark)").matches){button.style.background="#34363d";button.style.color="#f5f5f7";button.style.borderColor="#555861"}
     const caption=document.createElement("span");
-    caption.textContent=data.offer?"Email code received":(data.verified?"Autofill from ":"Code from ")+data.sender;
+    caption.textContent=option.authenticatorName?"Authenticator · "+option.authenticatorName:option.offer?"Email code received":(option.verified?"Autofill from ":"Code from ")+option.sender;
     const code=document.createElement("strong");
-    code.textContent=data.offer?"Fill on "+location.hostname:data.code.length===6?data.code.slice(0,3)+" "+data.code.slice(3):data.code;
+    code.textContent=option.offer?"Fill on "+location.hostname:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code;
     code.style.cssText="font:600 17px system-ui;font-variant-numeric:tabular-nums";
     button.append(caption,code);
     button.onpointerdown=e=>e.preventDefault();
     button.onclick=async e=>{
-      if(!e.isTrusted || Date.now()>=data.expires || !el.isConnected || !eligible(el) || document.visibilityState!=="visible"){clear();return}
-      const choice=data.offer ? await api.runtime.sendMessage({type:"email:accept",offer:data.offer}).catch(()=>null) : data;
+      if(!e.isTrusted || Date.now()>=option.expires || !el.isConnected || !eligible(el) || document.visibilityState!=="visible"){clear();return}
+      const choice=option.offer ? await api.runtime.sendMessage({type:"email:accept",offer:option.offer}).catch(()=>null) : option;
       if (!choice?.code || choice.expires<=Date.now() || !el.isConnected || !eligible(el) || document.visibilityState!=="visible") {clear();return;}
       clear();
-      void fill(el,choice.code);
+      await fill(el,choice.code);
+      if (onFilled && el.value===choice.code) await onFilled();
     };
-    root.append(button);document.documentElement.append(host);position();
+    root.append(button);
+    }
+    document.documentElement.append(host);position();
     expiresTimer=setTimeout(clear,Math.max(0,data.expires-Date.now()));
+  }
+  const dismissed=new WeakSet();
+  if (location.href.split(/[?#]/)[0] === api.runtime.getURL("setup.html")) {
+    window.setupAutofill = {
+      clear,
+      show(el, data, onFilled) {
+        clear();
+        field=el;
+        el.value="";
+        display(el,data,onFilled);
+      }
+    };
+    window.addEventListener("scroll",position,true);
+    window.addEventListener("resize",position);
+    return;
   }
   let refreshEmail;
   api.runtime.onMessage.addListener(msg=>{if(msg?.type==="email:refresh")refreshEmail?.()});
@@ -166,8 +185,7 @@
     refreshEmail=check;
     void check(); poll(); subscribe();
   }
-  // Fields closed with Escape stay closed until you focus them yourself.
-  const dismissed=new WeakSet();
+
   const visible=el=>{const r=el.getBoundingClientRect();return r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight && getComputedStyle(el).visibility!=="hidden"};
   // No click needed: show the suggestion under the first code field on screen.
   function scan(){

@@ -4,13 +4,33 @@
   <meta charset="utf-8">
   <title>pAutofill</title>
   <link rel="stylesheet" href="popup.css">
-</head>
+<link rel="stylesheet" href="actions.css"></head>
 <body>
   <header>
     <h1><a class="brand" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><span class="brand-mark" aria-hidden="true">↳</span>pAutofill</a></h1>
-    <a class="guide" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer">Setup guide <span aria-hidden="true">↗</span></a>
+    <a class="guide" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer">Guide <svg class="icon" aria-hidden="true"><use href="popup-icons.svg#external-link"></use></svg></a>
   </header>
-  <main>
+
+  <main><div id="codes-pane" role="tabpanel" aria-labelledby="tab-codes">    <section class="panel" id="recent-panel" aria-labelledby="recent-title">
+      <label class="code-search"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#search"></use></svg><input id="search-codes" type="search" aria-label="Search codes" placeholder="Search codes"></label>
+      <h2 id="recent-title">Recent codes</h2>
+      <p id="recent-empty">New codes will appear here.</p>
+      <ul id="recent-list"></ul>
+      <span id="copy-status" role="status"></span>
+    </section>
+</div>
+    <div id="auth-pane" class="panel" role="tabpanel" aria-labelledby="tab-auth" hidden>
+      <h2>Authenticator accounts</h2><div id="auth-list"></div>
+      <form id="auth-form">
+        <label>Import a TOTP QR image<input id="qr" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <label>Linked sites<input id="auth-sites" placeholder="example.com, login.example.org"></label>
+        <button class="primary">Add authenticator</button>
+      </form><p id="auth-status" role="status"></p>
+    </div>
+    <div id="settings-pane" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <button id="copy-alias" class="quiet" hidden>Copy email alias</button>
+    <button id="manage-inboxes" class="quiet" hidden>Manage email inboxes</button>
+    <button id="account-logout" class="quiet" hidden>Log out of Papamo</button>
     <section class="email" id="email-section">
       <h2>SMS &amp; email codes</h2>
       <p>Connect both with your Papamo account.</p>
@@ -37,7 +57,13 @@
       <button id="connect" class="primary">Connect to pSMS <span aria-hidden="true">→</span></button>
     </section>
     <p id="status" role="status"></p>
+    </div>
   </main>
-  <script src="popup.js"></script>
+  <nav class="tabs" aria-label="Popup sections" role="tablist">
+    <button role="tab" id="tab-codes" aria-controls="codes-pane" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#inbox"></use></svg>Codes</button>
+    <button role="tab" id="tab-auth" aria-controls="auth-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#shield-check"></use></svg>Authenticator</button>
+    <button role="tab" id="tab-settings" aria-controls="settings-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#settings"></use></svg>Settings</button>
+  </nav>
+  <script src="recent.js"></script><script src="match.js"></script><script src="jsQR.js"></script><script src="totp.js"></script><script src="actions.js"></script><script src="popup.js"></script>
 </body>
 </html>

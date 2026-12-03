@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("match.js");
+if (typeof importScripts === "function") importScripts("match.js","totp.js");
 const api = globalThis.browser ?? chrome;
 // 0.3 and earlier added a script per site you enabled; every site now gets one from the
 // manifest, so drop the old ones.
@@ -44,9 +44,24 @@ async function suggest(sender, offer) {
   const origin = new URL(sender.url).origin;
   const {blockedSites=[]} = await api.storage.local.get("blockedSites");
   if (blockedSites.includes(origin)) return null;
+  if (typeof offer==="string" && offer.startsWith("totp:")) {
+    const entries=await linkedAuthenticators(origin);
+    const selected=entries.find(entry=>"totp:"+entry.id===offer);
+    return selected ? authenticator.generate(selected) : null;
+  }
   if (offer) return api.runtime.sendMessage({type:"email:redeem",origin,offer}).catch(()=>null);
   const email = await api.runtime.sendMessage({type:"email:read",origin}).catch(()=>null);
-  return email?.expires > Date.now() ? email : smsSuggestion(sender);
+  const entries=await linkedAuthenticators(origin);
+  const options=entries.map(entry=>({offer:"totp:"+entry.id,authenticatorName:entry.name,expires:Date.now()+60000}));
+  const other=email?.expires > Date.now() ? email : await smsSuggestion(sender).catch(()=>null);
+  if(other) options.unshift(other);
+  if(!options.length)return null;
+  return {...options[0],alternatives:options.slice(1)};
+}
+async function linkedAuthenticators(origin) {
+  const {autofillAccount}=await api.storage.session.get("autofillAccount");
+  if(!autofillAccount || autofillAccount.expires<=Date.now())return [];
+  return (await authenticator.list(autofillAccount.subject)).filter(entry=>entry.sites.includes(origin));
 }
 api.runtime.onMessage.addListener((msg,sender,respond)=>{
   const unified = sender.url === api.runtime.getURL("setup.html");
@@ -115,11 +130,10 @@ const hostedApi = "https://na.sms.papamo.dev/free/v1";
 api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== "psms:signin" || ![api.runtime.getURL("popup.html"),api.runtime.getURL("setup.html")].includes(sender.url)) return false;
   (async () => {
-    // Quietly first: if papamo.dev is already signed in and remembers the archive, this
-    // connects without showing anything. The tab comes forward only when it needs you.
-    const tab = await api.tabs.create({url:"about:blank", active:false});
+    const tab = await api.tabs.create({url:"about:blank",active:true});
     await api.storage.session.set({signin:{id:tab.id, setupTab:sender.url===api.runtime.getURL("setup.html")?sender.tab?.id:null, subject:sender.url===api.runtime.getURL("setup.html")?(await api.storage.session.get("autofillAccount")).autofillAccount?.subject:null, expires:Date.now()+600000}});
-    await api.tabs.update(tab.id,{url:hostedInbox});
+    await api.tabs.update(tab.id,{url:hostedInbox,active:true});
+    await api.windows.update(tab.windowId,{focused:true});
   })().then(()=>reply(true),()=>reply(false));
   return true;
 });
@@ -211,5 +225,21 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     await api.storage.session.set({localAsk:{id, state:"expired"}});
   })().catch(() => reply(false));
+  return true;
+});
+
+// Finish navigation in the background even if activating a tab closes the toolbar popup.
+api.runtime.onMessage.addListener((msg,sender,reply)=>{
+  if(msg?.type!=="ui:open-tab")return false;
+  const source=sender.url?.split(/[?#]/)[0];
+  if(sender.id!==api.runtime.id || !["popup.html","setup.html","email.html"].some(p=>api.runtime.getURL(p)===source))return false;
+  (async()=>{
+    const setup=api.runtime.getURL("setup.html");
+    if(msg.url!==setup && new URL(msg.url).protocol!=="https:")return false;
+    const existing=msg.url===setup?(await api.tabs.query({url:setup}))[0]:null;
+    const tab=existing?await api.tabs.update(existing.id,{active:true}):await api.tabs.create({url:msg.url,active:true});
+    await api.windows.update(tab.windowId,{focused:true});
+    return true;
+  })().then(reply,()=>reply(false));
   return true;
 });

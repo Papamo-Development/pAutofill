@@ -3,8 +3,19 @@ const el=id=>document.getElementById(id);
 const status=text=>{el("status").textContent=text;};
 const site="https://www.papamo.dev", receiver="https://autofill.papamo.dev";
 let account, loginTab, exchanging=false, listener, code, codeTimer, linkTimer, expiredTimer;
+function renderInboxes() {
+  const prefix = "verifiedInbox:" + account.subject + ":";
+  const list = el("verified-inboxes");
+  list.replaceChildren();
+  for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix)).sort()) {
+    const row = document.createElement("li");
+    row.textContent = key.slice(prefix.length);
+    list.append(row);
+  }
+}
 function step(name) {
-  const pages=["signin","sms","email","done"];
+  if (name === "done") renderInboxes();
+  const pages=["signin","sms","email","verify","done"];
   pages.forEach((id,i)=>{
     el(id).hidden=id!==name;
     const item=el("steps").children[i];
@@ -23,12 +34,16 @@ function clearConfirmation() {
 }
 el("review").onclick=()=>el("gmail-dialog").showModal();
 el("later").onclick=()=>el("gmail-dialog").close();
-el("confirm").onclick=()=>{
+el("confirm").addEventListener("destination-opened",()=>{
   el("gmail-dialog").close();
   el("finish").disabled=false;
   el("gmail-state").textContent="Choose Confirm in the Google tab.";
-};
+});
 function stop() {
+  window.setupAutofill.clear();
+  el("test-code").value="";
+  el("test-email").value="";
+  el("test-send").disabled=false;el("test-send").removeAttribute("aria-busy");
   el("gmail-state").textContent="Connect the receiver to receive Gmail’s confirmation.";
   el("copy").textContent="Copy";
   listener?.abort(); listener=undefined; code=undefined;
@@ -55,8 +70,9 @@ el("login").onclick=async()=>{
   try{
     if(!await api.permissions.request({origins:[site+"/*",receiver+"/*"]}))return;
     if(loginTab)await api.tabs.remove(loginTab).catch(()=>{});
-    const tab=await api.tabs.create({url:"about:blank"});loginTab=tab.id;
-    await api.tabs.update(loginTab,{url:site+"/login?product=pautofill"});
+    const tab=await api.tabs.create({url:"about:blank",active:true});loginTab=tab.id;
+    await api.tabs.update(loginTab,{url:site+"/login?product=pautofill",active:true});
+    await api.windows.update(tab.windowId,{focused:true});
     status("Finish signing in on Papamo.");
   }catch{status("Could not open Papamo. Try again.");}
 };
@@ -93,7 +109,7 @@ api.storage.onChanged.addListener((changes,area)=>{
     else void advance();
   }
 });
-async function listen(){
+async function listen(addInbox=false){
   stop();step("email");el("retry").hidden=true;status("Connecting your email alias…");
   const controller=listener=new AbortController();
   const post=(path,body)=>fetch(receiver+path,{method:"POST",headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},body:JSON.stringify({scope:"account",...body}),credentials:"omit",cache:"no-store",redirect:"error",signal:controller.signal});
@@ -101,10 +117,12 @@ async function listen(){
     const pair=await crypto.subtle.generateKey({name:"RSA-OAEP",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},false,["wrapKey","unwrapKey"]);
     const publicKey=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("spki",pair.publicKey))));
     const a=await post("/v1/aliases",{});if(!a.ok)throw Error();
-    const {address}=await a.json();const stream=await post("/v1/listen",{publicKey,onboarding:localStorage.getItem("finishedFor")!==account.subject});
+    const {address}=await a.json();if(controller.signal.aborted)return;
+    localStorage.setItem("emailAlias:"+account.subject,address);
+    const stream=await post("/v1/listen",{publicKey,onboarding:addInbox===true || localStorage.getItem("emailVerifiedFor")!==account.subject});
     if(!stream.ok)throw Error();if(controller.signal.aborted)return;
-    el("gmail-state").textContent="Waiting for Gmail. You can finish setup now.";
-    el("alias").textContent=address;el("copy").disabled=el("finish").disabled=false;if(localStorage.getItem("finishedFor")===account.subject)step("done");status("Listening for email.");
+    el("gmail-state").textContent="Waiting for Gmail’s confirmation.";
+    el("alias").textContent=address;el("copy").disabled=el("finish").disabled=false;if(addInbox!==true && localStorage.getItem("emailVerifiedFor")===account.subject)step("done");status("Listening for email.");
     const reader=stream.body.pipeThrough(new TextDecoderStream()).getReader();let buffer="";
     while(true){
       const {done,value}=await reader.read();if(done)break;buffer+=value;
@@ -113,7 +131,26 @@ async function listen(){
         const line=buffer.slice(0,i);buffer=buffer.slice(i+1);if(!line)continue;
         const event=await decryptEmailEvent(line,pair.privateKey);
         const ttl=Math.min(300000,event.expires-Date.now());if(controller.signal.aborted||!(ttl>0))continue;
-        if(event.kind==="otp"&&/^\d{4,8}$/.test(event.value)){
+        if(event.kind==="setup-code" && !el("verify").hidden && /^\d{6}$/.test(event.value) && /^[a-f0-9]{48}$/.test(event.proof)){
+          void recentCodes.add([{owner:"account:"+account.subject,source:"Email",label:event.sender??"pAutofill test",code:event.value,expires:event.expires}]).catch(()=>{});
+          status("Click the suggestion to fill the sample code.");
+          window.setupAutofill.show(el("test-code"),{code:event.value,sender:"pAutofill",verified:true,expires:event.expires},async()=>{
+            try {
+              const response=await post("/v1/setup/verify",{proof:event.proof});
+              if(controller.signal.aborted)return;
+              if(!response.ok)throw Error();
+              if(response.status===200){
+                const {email}=await response.json();
+                if(controller.signal.aborted)return;
+                if(typeof email==="string") localStorage.setItem("verifiedInbox:"+account.subject+":"+email,"1");
+              }
+              el("test-code").value="";el("test-email").value="";
+              localStorage.setItem("emailVerifiedFor",account.subject);
+              clearConfirmation();step("done");status("Email autofill verified.");
+            } catch {if(!controller.signal.aborted)status("Verification failed. Send a new test code.");}
+          });
+        }else if(event.kind==="otp"&&/^\d{4,8}$/.test(event.value)){
+          void recentCodes.add([{owner:"account:"+account.subject,source:"Email",label:event.sender??"",code:event.value,expires:event.expires}]).catch(()=>{});
           clearTimeout(codeTimer);code={id:crypto.randomUUID(),value:event.value,expires:event.expires};
           codeTimer=setTimeout(()=>{code=undefined;},ttl);
           api.runtime.sendMessage({type:"email:arrival"}).catch(()=>{});status("Email code received.");
@@ -140,17 +177,32 @@ api.runtime.onMessage.addListener((msg,sender,reply)=>{
   return false;
 });
 el("copy").onclick=()=>navigator.clipboard.writeText(el("alias").textContent).then(()=>{el("copy").textContent="Copied";},()=>status("Select the alias to copy it."));
-el("finish").onclick=async()=>{
-  const current=account;
+el("finish").onclick=()=>{step("verify");status("");el("test-email").focus();};
+el("test-back").onclick=()=>{window.setupAutofill.clear();step("email");status("");};
+el("test-form").onsubmit=async event=>{
+  event.preventDefault();
+  const connection=listener;
+  if(!connection || connection.signal.aborted)return;
+  el("test-send").disabled=true;el("test-send").setAttribute("aria-busy","true");
+  window.setupAutofill.clear();
+  el("test-code").value="";
+  status("Sending test code…");
   try {
-    const response=await fetch(receiver+"/v1/setup/finish",{method:"POST",headers:{Authorization:"Bearer "+current.token,"Content-Type":"application/json"},body:JSON.stringify({scope:"account"}),credentials:"omit",redirect:"error"});
-    if(current!==account)return;
-    if(!response.ok)throw Error();
-  } catch {status("Could not clear the pending confirmation. Try Finish setup again.");return;}
-  clearConfirmation();
-  localStorage.setItem("finishedFor",account.subject);step("done");status("Listening for email.");};
-el("manage").onclick=()=>step("email");
+    const response=await fetch(receiver+"/v1/setup/test",{method:"POST",credentials:"omit",redirect:"error",
+      signal:connection.signal,headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},
+      body:JSON.stringify({email:el("test-email").value.trim()})});
+    if(connection.signal.aborted)return;
+    if(response.status===202)status("Waiting for the forwarded code. Check your forwarding settings if it doesn’t arrive.");
+    else if(response.status===429)status("Send limit reached. Try again later.");
+    else if(response.status===400)status("Enter the inbox address that forwards to your alias.");
+    else status("Could not send the test email. Try again.");
+  } catch {if(!connection.signal.aborted)status("Could not send the test email. Try again.");}
+  finally {if(!connection.signal.aborted)el("test-send").disabled=false;el("test-send").removeAttribute("aria-busy");}
+};
+el("manage").onclick=()=>{void listen(true);};
 el("retry").onclick=listen;
 el("logout").onclick=async()=>{clearAccount();await api.storage.session.remove(["autofillAccount","pair","signin"]);status("Disconnected from this browser.");};
 window.addEventListener("pagehide",stop);
 api.storage.session.get("autofillAccount").then(({autofillAccount})=>adopt(autofillAccount));
+
+for (const id of ["login","sms-connect"]) loadingButton(id);

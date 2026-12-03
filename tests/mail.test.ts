@@ -4,7 +4,7 @@ import { openRegistry } from "../backend/registry";
 
 test("only unambiguous codes and Google forwarding confirmation URLs are accepted", async()=>{
   const parse = (body:string, from="service@example.com") => readEvent(Buffer.from("From: "+from+"\r\nContent-Type: text/plain\r\n\r\n"+body));
-  expect(await parse("Your verification code is 123456")).toEqual({kind:"otp",value:"123456"});
+  expect(await parse("Your verification code is 123456")).toEqual({kind:"otp",value:"123456",sender:"service@example.com"});
   expect(await parse("Code: 123456. Code: 543210.")).toBeUndefined();
   expect(await parse("Invoice number 123456")).toBeUndefined();
   const google="forwarding-noreply@google.com", link="https://mail-settings.google.com/mail/vf-example123";

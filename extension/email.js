@@ -2,6 +2,7 @@ const api = globalThis.browser ?? chrome;
 const el = id => document.getElementById(id);
 const setStatus = message => { el("status").textContent = message; };
 
+const historyOwner="receiver:"+crypto.randomUUID();
 let finishSetup;
 let connection, otp, origin, expiry, confirmExpiry;
 const selected = new URLSearchParams(location.search).get("site");
@@ -55,6 +56,7 @@ el("direct").onclick = () => { el("test-help").textContent="Use your copied alia
 el("back").onclick = () => {step("route"); routing("choose");};
 
 function reset() {
+  void recentCodes.forget(historyOwner).catch(()=>{});
   connection?.abort();
   connection = otp = finishSetup = null;
   step("start");
@@ -89,6 +91,7 @@ async function receive(line, privateKey, signal) {
     clearTimeout(confirmExpiry);
     confirmExpiry = setTimeout(() => { el("confirm").hidden=true; el("confirm").removeAttribute("href"); },ttl);
   } else if (event.kind === "otp" && /^\d{4,8}$/.test(event.value)) {
+    void recentCodes.add([{owner:historyOwner,source:"Email",label:event.sender??"",code:event.value,expires:event.expires}]).catch(()=>{});
     otp = {code:event.value,expires:event.expires,sender:"email alias",verified:false};
     clearTimeout(expiry);
     expiry = setTimeout(() => { otp = null; },ttl);

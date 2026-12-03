@@ -1,3 +1,4 @@
+import { setupVerification } from "./setup-verification";
 import { liveDelivery } from "./delivery";
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -6,7 +7,7 @@ function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export function openRegistry(path: string, domain: string, hostedEnrollment = false, exchangeKey = "") {
+export function openRegistry(path: string, domain: string, hostedEnrollment = false, exchangeKey = "", verification = setupVerification(process.env.RESEND_API_KEY ?? "")) {
   if (domain.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domain))
     throw new Error("Set PAUTOFILL_MAIL_DOMAIN to the alias domain.");
   const db = new Database(path, { create: true });
@@ -53,7 +54,12 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
   const delivery = liveDelivery();
   return {
     hasAlias: (address: string) => !!db.query("SELECT 1 FROM aliases WHERE address=?").get(address),
-    deliver: delivery.deliver,
+    async deliver(address: string, event: Parameters<typeof delivery.deliver>[1]) {
+      if (event.kind === "setup-code") {
+        const proof = verification.returned(address,event.value);
+        if (proof) await delivery.deliver(address,{...event,proof});
+      } else await delivery.deliver(address,event);
+    },
     close() { delivery.close(); db.close(); },
     issue() {
       const token = randomBytes(32).toString("hex");
@@ -73,12 +79,23 @@ export function openRegistry(path: string, domain: string, hostedEnrollment = fa
       }
       if (pathname === "/v1/browser" && hostedEnrollment && request.method === "POST")
         return Response.json({token:enroll.immediate()}, {status:201,headers:{"Cache-Control":"no-store"}});
-      if (pathname !== "/v1/aliases" && pathname !== "/v1/listen" && pathname !== "/v1/setup/finish") return new Response(null, { status: 404 });
+      if (pathname !== "/v1/aliases" && pathname !== "/v1/listen" && pathname !== "/v1/setup/finish" && pathname !== "/v1/setup/test" && pathname !== "/v1/setup/verify") return new Response(null, { status: 404 });
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("authorization") ?? "")?.[1];
       const session = token && db.query<{id:number,expires:number},[string,number]>("SELECT owner AS id,expires FROM account_sessions WHERE token_hash=? AND expires>?").get(digest(token),Date.now());
       const owner = session || token && db.query<{id: number}, [string]>("SELECT id FROM owners WHERE token_hash=?").get(digest(token));
       if (!owner) return new Response(null, { status: 401 });
+      if (pathname === "/v1/setup/test" || pathname === "/v1/setup/verify") {
+        if (!session) return new Response(null,{status:403});
+        const alias = byOrigin.get(owner.id,"account");
+        if (!alias) return new Response(null,{status:404});
+        const input = await request.json().catch(()=>null);
+        if (pathname.endsWith("/test")) return new Response(null,{status:await verification.start(alias.address,input?.email)});
+        const email = verification.complete(alias.address,input?.proof);
+        if (!email) return new Response(null,{status:409});
+        delivery.finish(alias.address);
+        return Response.json({email},{headers:{"Cache-Control":"no-store"}});
+      }
       let onboarding = false;
       let publicKey: unknown;
       let origin: string;

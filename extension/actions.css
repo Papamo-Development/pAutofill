@@ -1,0 +1,11 @@
+[aria-busy="true"] { cursor:progress; }
+[aria-busy="true"]::before {
+  content:""; display:inline-block; width:.85em; height:.85em; flex:none;
+  margin-inline-end:.45em; vertical-align:-.1em; box-sizing:border-box;
+  border:2px solid currentColor; border-inline-end-color:transparent;
+  border-radius:50%; animation:pautofill-spin .7s linear infinite;
+}
+@keyframes pautofill-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) {
+  [aria-busy="true"]::before { animation:none; }
+}
