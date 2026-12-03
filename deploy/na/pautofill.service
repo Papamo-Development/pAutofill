@@ -13,6 +13,8 @@ Environment=PAUTOFILL_BROWSER_ENROLLMENT=1
 Environment=PORT=47834
 Environment=SMTP_HOST=0.0.0.0
 Environment=SMTP_PORT=25
+LoadCredential=account-key:/etc/pautofill/account-key
+Environment=PAUTOFILL_ACCOUNT_KEY=%d/account-key
 LoadCredential=smtp-key:/etc/letsencrypt/live/na.sms.papamo.dev/privkey.pem
 LoadCredential=smtp-cert:/etc/letsencrypt/live/na.sms.papamo.dev/fullchain.pem
 Environment=SMTP_KEY=%d/smtp-key

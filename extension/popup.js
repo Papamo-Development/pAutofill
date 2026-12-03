@@ -53,13 +53,6 @@ async function detect(){
   const {localAsk}=await api.storage.session.get("localAsk");
   status(localAsk?.state==="waiting"?"Waiting for you to click Allow in pSMS…":"");
 }
-el("account").onclick=async()=>{
-  try {
-    if(!await api.permissions.request({origins:["https://www.papamo.dev/*","https://na.sms.papamo.dev/*"]}))return;
-    if(!await api.runtime.sendMessage({type:"psms:signin"}))throw Error();
-    window.close();
-  } catch { status("Could not start sign-in. Try again."); }
-};
 async function customKey(input) {
   const value=input.trim();
   if(value.length===32 && !/\s/.test(value))return value;
@@ -128,9 +121,9 @@ api.storage.onChanged.addListener(async(changes,area)=>{
 });
 
 el("email").onclick=async()=>{
-  const [tab]=await api.tabs.query({active:true,currentWindow:true});
-  const url=new URL(api.runtime.getURL("email.html"));
-  if(tab?.url?.startsWith("https://")) url.searchParams.set("site",new URL(tab.url).origin);
-  await api.tabs.create({url:url.href});
+  const url=api.runtime.getURL("setup.html");
+  const [existing]=await api.tabs.query({url});
+  if(existing) { await api.tabs.update(existing.id,{active:true}); await api.windows.update(existing.windowId,{focused:true}); }
+  else await api.tabs.create({url});
   window.close();
 };

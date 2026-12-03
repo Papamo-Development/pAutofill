@@ -1,7 +1,7 @@
 const api = globalThis.browser ?? chrome;
 const el = id => document.getElementById(id);
 const setStatus = message => { el("status").textContent = message; };
-const unpack = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+
 let connection, otp, origin, expiry, confirmExpiry;
 const selected = new URLSearchParams(location.search).get("site");
 const hosted = "https://autofill.papamo.dev";
@@ -65,10 +65,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   return false;
 });
 async function receive(line, privateKey, signal) {
-  const packet = JSON.parse(line);
-  const aes = await crypto.subtle.unwrapKey("raw", unpack(packet.key), privateKey, "RSA-OAEP", "AES-GCM", false, ["decrypt"]);
-  const bytes = await crypto.subtle.decrypt({name:"AES-GCM",iv:unpack(packet.iv)},aes,unpack(packet.cipher));
-  const event = JSON.parse(new TextDecoder().decode(bytes));
+  const event = await decryptEmailEvent(line,privateKey);
   const ttl = Math.min(300000, event.expires - Date.now());
   if (signal.aborted || !(ttl > 0)) return;
   if (event.kind === "gmail-confirmation") {
@@ -153,7 +150,9 @@ el("copy").onclick = async () => {
   catch { setStatus("Select the alias and copy it manually."); }
 };
 
-if (selected) {
+if (location.search === "?self=1") { el("advanced").open=true; el("server").value="http://127.0.0.1:47833"; }
+else if (!selected) location.replace(api.runtime.getURL("setup.html"));
+else if (selected) {
   try {
     const site = new URL(selected);
     if (site.protocol === "https:" && !site.username && !site.password) {

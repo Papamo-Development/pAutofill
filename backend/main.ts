@@ -4,7 +4,8 @@ import { openRegistry } from "./registry";
 
 const command = process.argv[2] ?? "serve";
 if (!["serve", "issue-token"].includes(command)) throw new Error("Use serve or issue-token");
-const registry = openRegistry(process.env.PAUTOFILL_DB ?? "pautofill.sqlite", process.env.PAUTOFILL_MAIL_DOMAIN ?? "", process.env.PAUTOFILL_BROWSER_ENROLLMENT === "1");
+const exchangeKey = process.env.PAUTOFILL_ACCOUNT_KEY ? readFileSync(process.env.PAUTOFILL_ACCOUNT_KEY,"utf8").trim() : "";
+const registry = openRegistry(process.env.PAUTOFILL_DB ?? "pautofill.sqlite", process.env.PAUTOFILL_MAIL_DOMAIN ?? "", process.env.PAUTOFILL_BROWSER_ENROLLMENT === "1",exchangeKey);
 if (command === "issue-token") {
   process.stdout.write(registry.issue() + "\n");
   registry.close();

@@ -39,20 +39,23 @@ async function smsSuggestion(sender) {
   const current = await authorizedPair(sender);
   return current?.pair.token === pair.token && current.server === server && (best.verified || current.unbound) ? best : null;
 }
-async function suggest(sender) {
+async function suggest(sender, offer) {
   if (sender.frameId !== 0 || !sender.tab?.active || !sender.url?.startsWith("https://")) return null;
   const origin = new URL(sender.url).origin;
   const {blockedSites=[]} = await api.storage.local.get("blockedSites");
   if (blockedSites.includes(origin)) return null;
+  if (offer) return api.runtime.sendMessage({type:"email:redeem",origin,offer}).catch(()=>null);
   const email = await api.runtime.sendMessage({type:"email:read",origin}).catch(()=>null);
   return email?.expires > Date.now() ? email : smsSuggestion(sender);
 }
 api.runtime.onMessage.addListener((msg,sender,respond)=>{
-  if (msg?.type === "email:arrival" && sender.url?.split("?")[0] === api.runtime.getURL("email.html")) {
-    api.tabs.query({active:true}).then(tabs => Promise.all(tabs.filter(tab => tab.url?.startsWith(msg.origin+"/"))
+  const unified = sender.url === api.runtime.getURL("setup.html");
+  if (msg?.type === "email:arrival" && (unified || sender.url?.split("?")[0] === api.runtime.getURL("email.html"))) {
+    api.tabs.query({active:true}).then(tabs => Promise.all(tabs.filter(tab => unified ? tab.url?.startsWith("https://") : tab.url?.startsWith(msg.origin+"/"))
       .map(tab => api.tabs.sendMessage(tab.id,{type:"email:refresh"}).catch(()=>{})))).catch(()=>{});
     return false;
   }
+  if(msg?.type === "email:accept" && typeof msg.offer==="string"){suggest(sender,msg.offer).then(respond,()=>respond(null));return true;}
   if(msg?.type !== "psms:suggest") return false;
   suggest(sender).then(respond,()=>respond(null));
   return true;
@@ -110,12 +113,12 @@ api.runtime.onConnect.addListener(port => {
 const hostedInbox = "https://www.papamo.dev/sms/inbox";
 const hostedApi = "https://na.sms.papamo.dev/free/v1";
 api.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg?.type !== "psms:signin" || sender.url !== api.runtime.getURL("popup.html")) return false;
+  if (msg?.type !== "psms:signin" || ![api.runtime.getURL("popup.html"),api.runtime.getURL("setup.html")].includes(sender.url)) return false;
   (async () => {
     // Quietly first: if papamo.dev is already signed in and remembers the archive, this
     // connects without showing anything. The tab comes forward only when it needs you.
     const tab = await api.tabs.create({url:"about:blank", active:false});
-    await api.storage.session.set({signin:{id:tab.id, expires:Date.now()+600000}});
+    await api.storage.session.set({signin:{id:tab.id, setupTab:sender.url===api.runtime.getURL("setup.html")?sender.tab?.id:null, subject:sender.url===api.runtime.getURL("setup.html")?(await api.storage.session.get("autofillAccount")).autofillAccount?.subject:null, expires:Date.now()+600000}});
     await api.tabs.update(tab.id,{url:hostedInbox});
   })().then(()=>reply(true),()=>reply(false));
   return true;
@@ -158,10 +161,16 @@ api.tabs.onUpdated.addListener(async (id, change, tab) => {
     const result=response?.result;
     const pending=(await api.storage.session.get("signin")).signin;
     if(pending?.id!==id || pending.expires!==signin.expires || pending.expires<Date.now() || !/^[0-9a-f]{64}$/.test(result?.token??"") || result?.key?.length!==32)return;
+    if(signin.setupTab && (!signin.subject || String(result.subject)!==signin.subject)){
+      await api.storage.session.remove("signin");
+      await api.runtime.sendMessage({type:"setup:sms-mismatch"}).catch(()=>{});
+      await showTab(signin.setupTab);return;
+    }
     await api.storage.local.set({server:hostedApi});
-    await api.storage.session.set({pair:{key:result.key,token:result.token,server:hostedApi,username:result.username}});
+    await api.storage.session.set({pair:{key:result.key,token:result.token,server:hostedApi,subject:String(result.subject??""),username:result.username}});
     await api.storage.session.remove("signin");
-    if (quiet?.state === "connected") {
+    if(signin.setupTab)await showTab(signin.setupTab);
+    if (quiet?.state === "connected" || signin.setupTab) {
       // Connected without needing you: close the quiet tab.
       await api.tabs.remove(id).catch(()=>{});
     } else {

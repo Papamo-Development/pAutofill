@@ -45,3 +45,19 @@ test("browser enrollment is opt-in and isolates each installation",async()=>{
     }finally{db.close();}
   }
 });
+
+test("Papamo exchange requires server authentication and gives returning accounts the same alias",async()=>{
+  const key="test-service-key",db=openRegistry(":memory:","test.example",false,key);
+  const post=(path:string,token:string,data:object)=>db.fetch(new Request("https://receiver.test/v1/"+path,{method:"POST",headers:{authorization:"Bearer "+token},body:JSON.stringify(data)}));
+  try{
+    expect((await post("account/exchange","invalid",{subject:"first"})).status).toBe(401);
+    const grant=async(subject:string)=>(await (await post("account/exchange",key,{subject})).json()).token;
+    const address=async(token:string)=>(await (await post("aliases",token,{scope:"account"})).json()).address;
+    const first=await grant("first"), second=await grant("first");
+    expect(first).not.toBe(second);
+    expect(await address(first)).toBe(await address(second));
+    expect(await address(first)).not.toBe(await address(await grant("other")));
+    expect((await post("aliases",first,{origin:"https://test.example"})).status).toBe(400);
+    expect((await post("aliases",db.issue(),{scope:"account"})).status).toBe(400);
+  }finally{db.close();}
+});

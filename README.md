@@ -41,20 +41,20 @@ The local SMTP listener defaults to `127.0.0.1:2525`. For public delivery:
 3. Expose the loopback HTTP API through HTTPS. Disable buffering, caching and request/response body logging on the delivery route. Run both listeners in the same service instance. The local example domain cannot receive public email.
 4. Issue one owner token per user with `bun backend/main.ts issue-token`. Give the user their token and the public HTTPS API origin through a private channel.
 
-## Get an alias and connect Gmail
+## Set up SMS and email
 
-1. Visit the HTTPS site where you enter the OTP. Open pAutofill and choose **Set up email autofill**.
-2. The hosted receiver creates a private browser credential and prepares the site's alias automatically. If setup opens without an HTTPS site, enter the website once. Copy the alias and keep the tab open. The hosted credential stays in extension-page storage; removing the extension or clearing that storage loses access to its hosted aliases. For an existing operator-issued token, choose **Receiver settings → Use a self-hosted receiver** and enter the receiver and token. Self-hosted deployments keep browser enrollment disabled unless explicitly enabled.
-3. Open the Gmail forwarding settings using the guide’s link. Check the selected Google account, choose **Add a forwarding address**, paste the alias, and proceed. [Gmail forwarding settings](https://mail.google.com/mail/u/0/#settings/fwdandpop)
-4. Back in pAutofill, choose **Review forwarding request on Google** when it appears. Complete Google's confirmation there. The link expires from the extension after five minutes.
-5. In Gmail, leave global forwarding off and create a filter for that site's verification messages. Select **Forward it to** and the verified alias. Inspect which messages the filter matches. [Google's forwarding guide](https://support.google.com/mail/answer/10957)
-6. Request a code on the original site and click the suggestion under its verification field. To use the alias directly at signup, enter it on the site and skip the Gmail steps.
+1. Open **Open pAutofill setup** and continue with your Papamo account. The same login works for pSMS and email.
+2. Connect your pSMS inbox. Unlock it with your recovery kit if requested. The wizard validates that SMS and email belong to the same account.
+3. Copy the account alias. Keep the setup tab open and use the alias directly or add it in Gmail forwarding settings. Review the confirmation on Google and select the verification messages to forward with a filter.
+4. Finish setup. Click the email suggestion displaying the destination website to fill the field. The code stays in extension memory until you accept the suggestion.
+
+The website verifies the Papamo session before a server-to-server exchange issues a 24-hour email grant for the same account on any browser. For NA, derive the account exchange credential with HMAC-SHA256 using the existing hosted pSMS identity exchange key and the message `pautofill-account-exchange-v1`. Store its hexadecimal result in the protected account-key credential file. Earlier per-site credentials and self-hosted endpoints continue working.
 
 ## Delivery and retention
 
 SMTP and MIME parsing take place in RAM. The receiver accepts bounded messages for registered aliases, extracts one unambiguous 4–8 digit code or a recognized Google forwarding link, and discards the message. For each online listener it encrypts the event with a fresh AES-256-GCM key and wraps that key with the extension's ephemeral RSA-OAEP/SHA-256 public key. The receiver can read ordinary incoming email during processing. Encryption covers delivery from the receiver to the extension.
 
-SQLite holds only owner credential digests, IDs, origins and alias addresses. The application has no mail spool, replay queue or message-content logs. If the listener is closed, offline or disconnected, reconnect and request a new message. The extension keeps a received code in memory for up to five minutes and offers it only on the alias's HTTPS origin. Gmail and the sending service control their own copies. A third-party mail relay, proxy body logs, swap or process dumps can introduce retention outside the application.
+SQLite holds only owner credential digests, IDs, origins and alias addresses. The application has no mail spool, replay queue or message-content logs. If the listener is closed, offline or disconnected, reconnect and request a new message. The extension keeps a received code in memory for up to five minutes and releases an account code on a user click for the active HTTPS origin. Gmail and the sending service control their own copies. A third-party mail relay, proxy body logs, swap or process dumps can introduce retention outside the application.
 
 ## Checks
 
