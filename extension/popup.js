@@ -276,7 +276,30 @@ el("account-logout").onclick=async()=>{
   await api.storage.session.remove(["autofillAccount","pair","signin","recentCodes"]);
   popupAccount=null;show(null);selectPane("settings");status("Logged out.");
 };
-const sitesFrom=text=>[...new Set(text.split(",").filter(s=>s.trim()).map(authenticator.origin))];
+function siteEditor(values) {
+  const group=document.createElement("fieldset"), legend=document.createElement("legend");
+  legend.textContent="Linked sites";
+  const rows=document.createElement("div"), add=document.createElement("button");
+  group.className="site-editor";
+  add.type="button";add.textContent="+ Add site";
+  function append(value) {
+    const row=document.createElement("div"), input=document.createElement("input"), remove=document.createElement("button");
+    row.className="site-row";input.value=value;input.placeholder="example.com";
+    input.setAttribute("aria-label","Site address");
+    remove.type="button";remove.textContent="−";remove.setAttribute("aria-label","Remove site");
+    remove.onclick=()=>{row.remove();add.focus();};
+    row.append(input,remove);rows.append(row);
+    return input;
+  }
+  values.forEach(append);
+  add.onclick=()=>append("").focus();
+  group.append(legend,rows,add);
+  return group;
+}
+function sitesFrom(group) {
+  const values=Array.from(group.querySelectorAll("input"), input=>input.value.trim()).filter(Boolean);
+  return [...new Set(values.map(authenticator.origin))];
+}
 async function authOwner() {
   const {autofillAccount}=await api.storage.session.get("autofillAccount");
   return autofillAccount?.expires>Date.now()?autofillAccount.subject:null;
@@ -287,30 +310,26 @@ async function showAuthenticator() {
   el("auth-form").hidden=!owner;
   el("auth-status").textContent=owner?"":"Sign in with Papamo in Settings to add an authenticator.";
   if(!owner)return;
-  if(!el("auth-sites").value) el("auth-sites").value=tabOrigin();
+  if(!el("auth-sites").children.length) el("auth-sites").append(siteEditor([tabOrigin()]));
   for(const entry of await authenticator.list(owner)) {
-    const section=document.createElement("section"),name=document.createElement("strong"),links=document.createElement("input");
-    name.textContent=entry.name;links.value=entry.sites.join(", ");links.setAttribute("aria-label","Linked sites for "+entry.name);
+    const section=document.createElement("section"),name=document.createElement("input"),links=siteEditor(entry.sites);
+    const title=document.createElement("label");title.textContent="Title";title.append(name);
+    name.value=entry.name;name.maxLength=120;
     const save=document.createElement("button"),copy=document.createElement("button"),remove=document.createElement("button");
-    save.textContent="Save sites";copy.textContent="Copy code";remove.textContent="Remove";
+    save.textContent="Save changes";copy.textContent="Copy code";remove.textContent="Remove";
     save.onclick=async()=>{try{
-      const sites=sitesFrom(links.value);
+      const sites=sitesFrom(links);
       if(await authOwner()!==owner)return;
-      await authenticator.save({...entry,sites});links.value=sites.join(", ");el("auth-status").textContent="Sites saved.";
-    }catch{el("auth-status").textContent="Enter HTTPS sites separated by commas.";}};
+      if(!name.value.trim()){name.focus();return;}
+      await authenticator.save({...entry,name:name.value.trim(),sites});el("auth-status").textContent="Changes saved.";
+    }catch{el("auth-status").textContent="Enter one HTTPS site per row.";}};
     copy.onclick=async()=>{if(await authOwner()===owner){await navigator.clipboard.writeText((await authenticator.generate(entry)).code);el("auth-status").textContent="Code copied.";}};
     remove.onclick=async()=>{if(confirm("Remove this authenticator from this browser?") && await authOwner()===owner){await authenticator.remove(entry.id);await showAuthenticator();}};
-    section.append(name,links,save,copy,remove);list.append(section);
+    section.append(title,links,save,copy,remove);list.append(section);
   }
 }
-el("auth-form").onsubmit=async event=>{
-  event.preventDefault();
-  const file=el("qr").files[0],owner=await authOwner();
-  if(!owner)return;
-  if(!file || file.size>8*1024*1024){el("auth-status").textContent="Choose a QR image under 8 MB.";return;}
-  try {
-    const sites=sitesFrom(el("auth-sites").value);
-    const image=await createImageBitmap(file);
+async function readQr(file) {
+  const image=await createImageBitmap(file);
     const scale=Math.min(1,1600/Math.max(image.width,image.height));
     const canvas=document.createElement("canvas");
     canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
@@ -318,11 +337,26 @@ el("auth-form").onsubmit=async event=>{
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
     const result=jsQR(pixels.data,pixels.width,pixels.height);
     if(!result)throw Error();
-    const entry=await authenticator.parse(result.data);
+    return result.data;
+}
+el("auth-form").onsubmit=async event=>{
+  event.preventDefault();
+  const owner=await authOwner(), file=el("qr").files[0], text=el("auth-secret").value.trim();
+  if(!owner)return;
+  if(Boolean(file)===Boolean(text)){el("auth-status").textContent="Paste a setup key or link, or choose one QR image.";return;}
+  if(file && file.size>8*1024*1024){el("auth-status").textContent="Choose a QR image under 8 MB.";return;}
+  const button=event.currentTarget.querySelector(".primary");
+  button.disabled=true;
+  try {
+    const sites=sitesFrom(el("auth-sites"));
+    const title=el("auth-title").value.trim();
+    const entry=await authenticator.parseInput(file ? await readQr(file) : text,title || (sites.length ? new URL(sites[0]).hostname : "Authenticator"));
     if(await authOwner()!==owner)return;
-    await authenticator.save({...entry,owner,sites});
-    el("qr").value="";await showAuthenticator();el("auth-status").textContent="Authenticator added.";
-  } catch {el("auth-status").textContent="Check the TOTP QR image and linked HTTPS sites.";}
+    await authenticator.save({...entry,name:title || entry.name,owner,sites});
+    el("auth-form").reset();el("auth-sites").replaceChildren();
+    await showAuthenticator();el("auth-status").textContent="Authenticator added.";
+  } catch {el("auth-status").textContent="Check the setup key, TOTP link or QR image and each site address.";}
+  finally {button.disabled=false;}
 };
 
 for (const id of ["email","local","connect","enable"]) loadingButton(id);

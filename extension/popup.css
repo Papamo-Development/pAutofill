@@ -90,3 +90,11 @@ main { flex:1; overflow:auto; min-height:0; }
 .tabs [aria-selected="true"] .icon { stroke-width:2.3; }
 #recent-list li div { min-width:0; }
 #recent-list small { overflow-wrap:anywhere; }
+
+.site-editor { min-width:0; margin:12px 0; padding:0; border:0; }
+.site-editor legend { font-size:13px; font-weight:650; }
+.site-row { display:flex; align-items:center; gap:10px; margin:8px 0; }
+.site-row input { flex:1; min-width:0; }
+.site-editor button { width:auto; padding:5px 10px; }
+#auth-list section { gap:10px; }
+#auth-list label, #auth-list .site-editor { grid-column:1/-1; }

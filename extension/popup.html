@@ -22,8 +22,10 @@
     <div id="auth-pane" class="panel" role="tabpanel" aria-labelledby="tab-auth" hidden>
       <h2>Authenticator accounts</h2><div id="auth-list"></div>
       <form id="auth-form">
-        <label>Import a TOTP QR image<input id="qr" type="file" accept="image/png,image/jpeg,image/webp"></label>
-        <label>Linked sites<input id="auth-sites" placeholder="example.com, login.example.org"></label>
+        <label>Title<input id="auth-title" maxlength="120" placeholder="e.g. Work account"></label>
+        <label>Setup key or otpauth link<input id="auth-secret" type="password" autocomplete="off" spellcheck="false"></label>
+        <label>Or upload a QR image<input id="qr" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <div id="auth-sites"></div>
         <button class="primary">Add authenticator</button>
       </form><p id="auth-status" role="status"></p>
     </div>

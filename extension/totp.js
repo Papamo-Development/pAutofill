@@ -47,7 +47,14 @@ const authenticator = (() => {
     const code=String((mac.getUint32(offset)&0x7fffffff)%10**entry.digits).padStart(entry.digits,"0");
     return {code,expires:(counter+1)*entry.period*1000};
   }
-  return {parse,origin,generate,
+  function parseInput(value, title) {
+    const input=value.trim();
+    if (/^otpauth:\/\//i.test(input)) return parse(input);
+    const key=input.replace(/\s/g,"").toUpperCase();
+    if (!/^[A-Z2-7]{2,1024}=*$/.test(key)) throw Error("Invalid setup key.");
+    return parse("otpauth://totp/"+encodeURIComponent(title)+"?secret="+encodeURIComponent(key));
+  }
+  return {parse,parseInput,origin,generate,
     list:owner=>run("readonly",s=>s.index("owner").getAll(owner)),
     save:entry=>run("readwrite",s=>s.put(entry)),
     remove:id=>run("readwrite",s=>s.delete(id))
