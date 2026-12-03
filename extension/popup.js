@@ -11,6 +11,7 @@ function show(pair){
   const connected=!!pair;
   el("signed-out").hidden=connected||custom;
   el("custom").hidden=connected||!custom;
+  el("email-section").hidden=custom&&!connected;
   el("signed-in").hidden=!connected;
   el("site").hidden=!connected;
   el("lock").hidden=!connected;

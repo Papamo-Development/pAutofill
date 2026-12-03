@@ -29,3 +29,19 @@ test("reservations are authenticated, site-specific, isolated and reusable after
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("browser enrollment is opt-in and isolates each installation",async()=>{
+  for(const enabled of [false,true]){
+    const db=openRegistry(":memory:","alias.example",enabled);
+    try {
+      const enroll=()=>db.fetch(new Request("https://api.example/v1/browser",{method:"POST"}));
+      const response=await enroll();
+      expect(response.status).toBe(enabled?201:404);
+      if(enabled){
+        const {token}=await response.json();
+        expect(token).toMatch(/^[a-f0-9]{64}$/);
+        expect((await (await enroll()).json()).token).not.toBe(token);
+      }
+    }finally{db.close();}
+  }
+});

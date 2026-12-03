@@ -4,10 +4,45 @@ const setStatus = message => { el("status").textContent = message; };
 const unpack = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 let connection, otp, origin, expiry, confirmExpiry;
 const selected = new URLSearchParams(location.search).get("site");
-if (selected) el("site").value = selected;
+const hosted = "https://autofill.papamo.dev";
+function step(name) {
+  const pages = ["start","route","test"];
+  for (const [index,id] of pages.entries()) {
+    el(id).hidden = id !== name;
+    const item = el("steps").children[index];
+    if (id === name) item.setAttribute("aria-current","step");
+    else item.removeAttribute("aria-current");
+  }
+  el("session").hidden = name === "start";
+}
+function routing(name) {
+  for (const id of ["choose","forward","filter"]) el(id).hidden = id !== name;
+}
+async function browserToken(signal) {
+  // Extension-page storage is isolated from website content scripts.
+  return navigator.locks.request("pautofill-browser-owner", async () => {
+    const key = "hostedOwner";
+    if (localStorage.getItem(key)) return localStorage.getItem(key);
+    const response = await fetch(hosted+"/v1/browser",{method:"POST",signal,cache:"no-store",redirect:"error",credentials:"omit"});
+    if (!response.ok) throw Error();
+    const {token} = await response.json();
+    if (!/^[a-f0-9]{64}$/.test(token)) throw Error();
+    localStorage.setItem(key,token);
+    return token;
+  });
+}
+el("gmail").onclick = () => routing("forward");
+el("confirmed").onclick = () => routing("filter");
+el("filtered").onclick = () => { el("test-help").textContent="Keep your Gmail filter enabled for this alias."; step("test"); };
+el("direct").onclick = () => { el("test-help").textContent="Use your copied alias as the email address when signing up."; step("test"); };
+el("back").onclick = () => {step("route"); routing("choose");};
+
 function reset() {
   connection?.abort();
   connection = otp = null;
+  step("start");
+  routing("choose");
+  el("advanced").inert=false;
   clearTimeout(expiry);
   clearTimeout(confirmExpiry);
   el("confirm").hidden = true;
@@ -35,7 +70,8 @@ async function receive(line, privateKey, signal) {
     if (!/^https:\/\/(mail-settings|mail)\.google\.com\/mail\/vf-[A-Za-z0-9_=-]+$/.test(url.href)) return;
     el("confirm").href = url.href;
     el("confirm").hidden = false;
-    setStatus("Gmail confirmation received. Continue with step 3.");
+    step("route"); routing("forward");
+    setStatus("Confirmation received. Review the request on Google.");
     clearTimeout(confirmExpiry);
     confirmExpiry = setTimeout(() => { el("confirm").hidden=true; el("confirm").removeAttribute("href"); },ttl);
   } else if (event.kind === "otp" && /^\d{4,8}$/.test(event.value)) {
@@ -50,19 +86,24 @@ el("connect").onclick = async () => {
   reset();
   const controller = connection = new AbortController();
   try {
-    const server = new URL(el("server").value);
-    const site = new URL(el("site").value);
-    const token = el("token").value.trim();
+    const custom = el("advanced").open;
+    const server = new URL(custom ? el("server").value : hosted);
+    const input = el("site").value.trim();
+    const site = new URL(input.includes("://") ? input : "https://"+input);
+    const manualToken = el("token").value.trim();
     if (site.protocol !== "https:" || site.username || site.password ||
-        !/^[a-f0-9]{64}$/.test(token) || server.username || server.password || server.search || server.hash ||
+        (custom && !/^[a-f0-9]{64}$/.test(manualToken)) || server.username || server.password || server.search || server.hash ||
         server.pathname !== "/" || !(server.protocol === "https:" || server.origin.startsWith("http://127.0.0.1:"))) throw Error();
     origin = site.origin;
     el("site").value = origin;
     el("connect").disabled = true;
     el("stop").disabled = false;
     for (const id of ["site","server","token"]) el(id).disabled = true;
-    if (!await api.permissions.request({origins:[server.origin+"/*",origin+"/*"]})) throw Error();
+    el("advanced").inert=true;
+    const access={origins:[server.protocol+"//"+server.hostname+"/*",site.protocol+"//"+site.hostname+"/*"]};
+    if (!await api.permissions.contains(access) && !await api.permissions.request(access)) throw Error();
     setStatus("Connecting…");
+    const token = custom ? manualToken : await browserToken(controller.signal);
     const options = {method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
       credentials:"omit",redirect:"error",cache:"no-store",signal:controller.signal};
     const pair = await crypto.subtle.generateKey({name:"RSA-OAEP",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},false,["wrapKey","unwrapKey"]);
@@ -76,7 +117,9 @@ el("connect").onclick = async () => {
     el("token").value = "";
     el("alias").textContent = address;
     el("copy").hidden = false;
-    setStatus("Listening. You can now give this alias to Gmail or use it directly at signup.");
+    for (const label of document.querySelectorAll(".domain")) label.textContent = site.host;
+    step("route");
+    setStatus("Listening for mail.");
     const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
     while (true) {
@@ -93,12 +136,24 @@ el("connect").onclick = async () => {
     }
     throw Error();
   } catch {
-    if (!controller.signal.aborted) { reset(); setStatus("Disconnected. Check the server, token, and site, then reconnect before requesting mail."); }
+    if (!controller.signal.aborted) { reset(); setStatus(el("advanced").open ? "Check your server, owner token, and HTTPS site, then reconnect." : "Could not connect. Check the website address and site access, then try again."); }
   }
 };
 window.addEventListener("pagehide",reset);
+el("settings").onclick = () => { reset(); el("advanced").open=true; el("intro").textContent="Connect to your own receiver."; setStatus(""); el("server").focus(); };
 el("stop").onclick = () => { reset(); setStatus("Disconnected."); };
 el("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(el("alias").textContent); setStatus("Alias copied. Listening for mail."); }
   catch { setStatus("Select the alias and copy it manually."); }
 };
+
+if (selected) {
+  try {
+    const site = new URL(selected);
+    if (site.protocol === "https:" && !site.username && !site.password) {
+      el("site").value=site.origin;
+      el("intro").textContent="Preparing your alias for "+site.host+"…";
+      el("connect").click();
+    }
+  } catch { /* A directly opened setup page can accept a site manually. */ }
+}

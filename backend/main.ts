@@ -4,7 +4,7 @@ import { openRegistry } from "./registry";
 
 const command = process.argv[2] ?? "serve";
 if (!["serve", "issue-token"].includes(command)) throw new Error("Use serve or issue-token");
-const registry = openRegistry(process.env.PAUTOFILL_DB ?? "pautofill.sqlite", process.env.PAUTOFILL_MAIL_DOMAIN ?? "");
+const registry = openRegistry(process.env.PAUTOFILL_DB ?? "pautofill.sqlite", process.env.PAUTOFILL_MAIL_DOMAIN ?? "", process.env.PAUTOFILL_BROWSER_ENROLLMENT === "1");
 if (command === "issue-token") {
   process.stdout.write(registry.issue() + "\n");
   registry.close();

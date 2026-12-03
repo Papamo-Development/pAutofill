@@ -44,7 +44,7 @@ The local SMTP listener defaults to `127.0.0.1:2525`. For public delivery:
 ## Get an alias and connect Gmail
 
 1. Visit the HTTPS site where you enter the OTP. Open pAutofill and choose **Set up email autofill**.
-2. Check the site, enter the pAutofill server and owner token, then choose **Get alias and listen**. Copy the address once the page says **Listening**. This tab holds the private decryption key in memory. Keep it open while using the alias.
+2. The hosted receiver creates a private browser credential and prepares the site's alias automatically. If setup opens without an HTTPS site, enter the website once. Copy the alias and keep the tab open. The hosted credential stays in extension-page storage; removing the extension or clearing that storage loses access to its hosted aliases. For an existing operator-issued token, choose **Receiver settings → Use a self-hosted receiver** and enter the receiver and token. Self-hosted deployments keep browser enrollment disabled unless explicitly enabled.
 3. Open the Gmail forwarding settings using the guide’s link. Check the selected Google account, choose **Add a forwarding address**, paste the alias, and proceed. [Gmail forwarding settings](https://mail.google.com/mail/u/0/#settings/fwdandpop)
 4. Back in pAutofill, choose **Review forwarding request on Google** when it appears. Complete Google's confirmation there. The link expires from the extension after five minutes.
 5. In Gmail, leave global forwarding off and create a filter for that site's verification messages. Select **Forward it to** and the verified alias. Inspect which messages the filter matches. [Google's forwarding guide](https://support.google.com/mail/answer/10957)

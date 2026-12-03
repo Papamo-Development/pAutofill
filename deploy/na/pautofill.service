@@ -9,6 +9,7 @@ StateDirectoryMode=0700
 WorkingDirectory=/opt/pautofill/current
 Environment=PAUTOFILL_DB=/var/lib/pautofill/aliases.sqlite
 Environment=PAUTOFILL_MAIL_DOMAIN=autofill.papamo.dev
+Environment=PAUTOFILL_BROWSER_ENROLLMENT=1
 Environment=PORT=47834
 Environment=SMTP_HOST=0.0.0.0
 Environment=SMTP_PORT=25

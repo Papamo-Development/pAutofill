@@ -1,24 +1,28 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Email setup · pAutofill</title>
-<style>
-:root{color-scheme:light dark;font:16px/1.5 system-ui}body{max-width:40rem;margin:3rem auto;padding:0 1rem}h1{font-size:1.8rem}h2{font-size:1.15rem}section{margin:1.6rem 0}label{display:block;margin:.6rem 0}input{display:block;width:100%;box-sizing:border-box}input,button{font:inherit;padding:.45rem .65rem}button{cursor:pointer}output{overflow-wrap:anywhere}footer{margin-top:2rem}
-</style>
-<h1>Set up email autofill</h1>
-<section><h2>1. Get an alias for your site</h2>
-<label>Site where you enter the code<input id="site" type="url" placeholder="https://example.com"></label>
-<label>pAutofill server<input id="server" type="url" value="https://autofill.papamo.dev"></label>
-<label>Owner token<input id="token" type="password" autocomplete="off"></label>
-<button id="connect">Get alias and listen</button>
-<p><output id="alias"></output> <button id="copy" hidden>Copy address</button></p>
-<p id="status" role="status"></p></section>
-<section><h2>2. Add the address in Gmail</h2>
-<p>Keep this tab open while receiving mail. In the Gmail account you want to use, choose <b>Add a forwarding address</b>, paste the alias, then choose <b>Proceed</b>.</p>
-<a href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noreferrer">Open Gmail forwarding settings</a></section>
-<section><h2>3. Confirm with Google</h2>
-<p>When the confirmation arrives, open it here and finish confirmation on Google's page.</p>
-<a id="confirm" target="_blank" rel="noreferrer" hidden>Review forwarding request on Google</a></section>
-<section><h2>4. Forward only the codes you choose</h2>
-<p>Leave Gmail’s global forwarding off. In Gmail search options, enter the site's verification sender, check the matching messages, then choose <b>Create filter → Forward it to</b> and select this alias.</p>
-<p>Request a new code on the site. Click the suggestion under its verification field. Mail received while disconnected is discarded.</p></section>
-<button id="stop" disabled>Disconnect</button>
-<script src="email.js"></script></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email setup · pAutofill</title><link rel="stylesheet" href="email.css"></head>
+<body>
+<header><a href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><b aria-hidden="true">↳</b> pAutofill</a><span>Email setup</span></header>
+<main>
+<aside><h1>Connect your email<span>.</span></h1><ol id="steps">
+<li aria-current="step">Get your alias</li><li>Choose how to receive codes</li><li>Test autofill</li>
+</ol></aside>
+<article>
+<section id="start"><h2>Get your alias</h2><p id="intro">Open pAutofill on the sign-in page, or enter its website below.</p>
+<label id="site-label">Website where you enter codes<input id="site" type="url" placeholder="https://example.com"></label>
+<details id="advanced"><summary>Use a self-hosted receiver</summary>
+<label>Receiver URL<input type="url" id="server" placeholder="https://receiver.example.com"></label>
+<label>Owner token<input id="token" type="password" autocomplete="off"></label></details>
+<button class="primary" id="connect">Get alias and listen →</button></section>
+<section id="route" hidden><h2>Your alias is ready</h2><p>Use this address for <strong class="domain"></strong>. Keep this tab open to receive codes.</p>
+<div class="address"><output id="alias"></output><button id="copy" hidden>Copy</button></div>
+<div id="choose"><button id="gmail" class="primary">Forward codes from Gmail →</button><button id="direct">Use at signup instead</button></div>
+<div id="forward" hidden><h3>Add the forwarding address</h3><p>In <a href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noreferrer">Gmail forwarding settings ↗</a>, choose <strong>Add a forwarding address</strong>, paste your alias, and approve the request. The confirmation link will appear here.</p>
+<a id="confirm" target="_blank" rel="noreferrer" hidden>Review forwarding request on Google ↗</a>
+<button id="confirmed">I’ve confirmed this address →</button></div>
+<div id="filter" hidden><h3>Choose which emails to forward</h3><p>Leave global forwarding off. In Gmail search options, enter the site's verification sender and check the matches. Choose <strong>Create filter → Forward it to</strong> and select your alias.</p><button class="primary" id="filtered">I’ve added the filter →</button></div>
+</section>
+<section id="test" hidden><h2>Try a verification code</h2><p id="test-help"></p><p>Request a fresh code on <strong class="domain"></strong>, then click the suggestion under its verification field.</p><button id="back">← Alias and forwarding settings</button></section>
+<p id="status" role="status"></p>
+<footer id="session" hidden><span>Listener connected</span><button id="settings">Receiver settings</button><button id="stop" disabled>Disconnect</button></footer>
+</article></main><script src="email.js"></script></body></html>

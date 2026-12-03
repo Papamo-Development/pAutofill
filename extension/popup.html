@@ -1,14 +1,43 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>pAutofill</title>
-<style>[hidden]{display:none!important}body{width:300px;padding:16px;margin:0;font:14px system-ui;color:#20232b}h1{margin:0 0 12px;font-size:20px}label{display:grid;gap:4px;margin:10px 0}input,button{font:inherit;padding:7px;border:1px solid #aeb4bd;border-radius:6px}button{cursor:pointer}.primary{background:#152329;color:#caf34c;border:0;font-weight:650;width:100%;padding:11px}.row{display:flex;gap:8px;margin-top:10px}.row button{flex:1}.link{background:none;border:0;padding:0;color:#2366c9;text-decoration:underline;font-size:13px}.hint{color:#475368;font-size:13px;margin:8px 0 0}#who{font-weight:650}p{color:#475368}@media(prefers-color-scheme:dark){:root{color-scheme:dark}body{background:#202329;color:#ebedf1}p,.hint{color:#bcc7d8}button,input{background:#30353d;color:#f5f6f8;border-color:#576272}.primary{background:#152329}.link{background:none;color:#8ab4ff}}</style>
-<h1><a href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer" style="color:inherit">pAutofill</a></h1>
-<button id="email">Set up email autofill</button>
-<section id="signed-out"><p class="hint" style="margin:0 0 10px">Connect the inbox your codes arrive in:</p><div id="here" hidden><button id="local" class="primary">Connect to pSMS on this computer</button><p class="hint">pSMS asks you to allow it. No sign-in needed.</p><hr style="border:0;border-top:1px solid #576272;margin:12px 0"></div><button id="account" class="primary">Sign in with Papamo</button><p class="hint">For your papamo.dev inbox. You'll sign in and choose your recovery kit PDF once.</p><button id="self" style="width:100%;margin-top:12px">Use my own pSMS server</button><p class="hint">For pSMS on this computer or a server you run. No Papamo account needed.</p></section>
-<section id="signed-in" hidden><p>Connected as <span id="who">your Papamo account</span>.</p></section>
-<section id="custom" hidden><label>Server API address<input id="server" type="url" placeholder="http://127.0.0.1:47832/v1"></label>
-<label>Browser autofill token<input id="token" type="password" autocomplete="off"></label>
-<label>Recovery phrase or original key<input id="key" type="password" autocomplete="off"></label>
-<button id="connect" class="primary">Connect</button></section>
-<div id="site" hidden><div class="row"><button id="enable">Turn off on this site</button></div></div>
-<p id="status" role="status"></p>
-<div class="row" style="justify-content:space-between"><button id="mode" class="link" hidden>Back</button><button id="lock" class="link" hidden>Disconnect</button></div>
-<script src="popup.js"></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>pAutofill</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1><a class="brand" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><span class="brand-mark" aria-hidden="true">↳</span>pAutofill</a></h1>
+    <a class="guide" href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer">Setup guide <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <section class="email" id="email-section">
+      <h2>Email codes</h2>
+      <p>Get a private alias for this site and fill verification codes as they arrive.</p>
+      <button id="email" class="primary">Set up email autofill <span aria-hidden="true">→</span></button>
+    </section>
+    <section class="panel" id="signed-out">
+      <h2>Text messages</h2>
+      <div id="here" hidden><button id="local" class="choice"><span>Connect local pSMS<small>Approve on this computer</small></span></button></div>
+      <button id="account" class="choice"><span>Sign in with Papamo<small>Your hosted pSMS inbox</small></span></button>
+      <button id="self" class="choice"><span>Use my own server<small>Self-hosted pSMS</small></span></button>
+    </section>
+    <section class="panel" id="signed-in" hidden>
+      <h2>Text messages</h2>
+      <p class="connected">Connected as <strong id="who"></strong></p>
+      <div id="site" hidden><button id="enable" class="secondary">Turn off on this site</button></div>
+      <button id="lock" class="quiet" hidden>Disconnect pSMS</button>
+    </section>
+    <section class="panel" id="custom" hidden>
+      <button id="mode" class="quiet back" hidden>← Back</button>
+      <h2>Connect your pSMS server</h2>
+      <label>Server API address<input id="server" type="url" placeholder="http://127.0.0.1:47832/v1"></label>
+      <label>Browser autofill token<input id="token" type="password" autocomplete="off"></label>
+      <label>Recovery phrase or original key<input id="key" type="password" autocomplete="off"></label>
+      <button id="connect" class="primary">Connect to pSMS <span aria-hidden="true">→</span></button>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
