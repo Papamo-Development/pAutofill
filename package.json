@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "postal-mime": "^4.2.1",
-    "smtp-server": "^3.21.9"
-  }
-}

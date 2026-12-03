@@ -1,0 +1,32 @@
+[package]
+name = "pautofill-receiver"
+version = "1.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+
+[features]
+hosted = ["dep:reqwest"]
+
+[dependencies]
+anyhow = "1"
+async-stream = "0.3"
+axum = "0.8"
+base64 = "0.22"
+hex = "0.4"
+mail-parser = "1"
+mailin = "0.6"
+parking_lot = "0.12"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls","json"], optional = true }
+ring = "0.17"
+rsa = "0.9"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rustls-pemfile = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring","tls12"] }
+url = "2"

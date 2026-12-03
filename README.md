@@ -1,6 +1,6 @@
 # pAutofill
 
-A browser extension for verification codes and other non-password fields. It fills pSMS codes and receives encrypted email codes through site-specific aliases. A Bun service runs the alias API and SMTP receiver in one process.
+A browser extension for verification codes and other non-password fields. It fills pSMS codes and receives encrypted email codes through site-specific aliases. A Rust service runs the alias API and SMTP receiver in one process.
 
 ## Browser extension
 
@@ -16,32 +16,9 @@ The extension's historical commits were extracted from keenplify/psms through so
 
 The extension links to a [step-by-step self-hosting guide](https://www.papamo.dev/docs/autofill/self-host-email) under **Email setup → Use a self-hosted receiver**.
 
-Requires Bun. From the repository root, set an alias domain and start the service:
+Build the standalone binary with `cargo build --locked --release --manifest-path receiver/Cargo.toml`. Set `PAUTOFILL_MAIL_DOMAIN` and `PAUTOFILL_DB`, then use the same database for `pautofill-receiver issue-token` and `pautofill-receiver serve`. See the linked guide for downloads, DNS, SMTP and HTTPS setup.
 
-```sh
-bun install --frozen-lockfile
-export PAUTOFILL_MAIL_DOMAIN=mail.example.test
-bun backend/main.ts serve
-```
-
-In another terminal using the same domain, working directory and database, issue a development owner credential and reserve an alias:
-
-```sh
-export PAUTOFILL_MAIL_DOMAIN=mail.example.test
-owner_token=$(bun backend/main.ts issue-token)
-curl --fail-with-body http://127.0.0.1:47833/v1/aliases \
-  -H "Authorization: Bearer $owner_token" -H 'Content-Type: application/json' \
-  -d '{"origin":"https://shop.example"}'
-```
-
-Each token issued creates a separate owner. Repeating the request with the same owner and HTTPS origin returns the same address across restarts. SQLite persists credential digests, owner IDs and site-to-alias mappings. The service binds to loopback. Set `PAUTOFILL_DB` to select a database file and `PORT` to change the listener. Use `GET /healthz` to check the running process.
-
-The local SMTP listener defaults to `127.0.0.1:2525`. For public delivery:
-
-1. Choose a receiving domain you control. Set `PAUTOFILL_MAIL_DOMAIN` to it. Publish its MX record pointing to the receiver hostname and set the hostname's A/AAAA records to the reachable server.
-2. Route inbound TCP port 25 to the receiver. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_CERT` (certificate chain path) and `SMTP_KEY` (private key path). On public binds the receiver requires STARTTLS before accepting recipients. Its SMTP envelope recipient determines the destination alias.
-3. Expose the loopback HTTP API through HTTPS. Disable buffering, caching and request/response body logging on the delivery route. Run both listeners in the same service instance. The local example domain cannot receive public email.
-4. Issue one owner token per user with `bun backend/main.ts issue-token`. Give the user their token and the public HTTPS API origin through a private channel.
+The NA deployment builds with `--features hosted` for Papamo account exchange, inbox verification and authenticator sync. It uses the same SQLite database and credential files as earlier releases.
 
 ## Set up SMS and email
 
@@ -60,7 +37,7 @@ SQLite holds only owner credential digests, IDs, origins and alias addresses. Du
 
 ## Checks
 
-Run `bun test` and `python3 scripts/package.py`. The repository inherits the pSMS AGPL license and retains the bundled wordlist's license.
+Run `cargo test --locked --manifest-path receiver/Cargo.toml --features hosted` for the receiver, `bun test` for extension tests and `python3 scripts/package.py` for browser packages. Build the hosted debug binary and run `python3 receiver/tests/smoke.py receiver/target/debug/pautofill-receiver` for the SMTP-to-browser integration check. The repository inherits the pSMS AGPL license and retains the bundled wordlist's license.
 
 Hosted onboarding requires a sample email after the Gmail setup step. Configure the receiver with a Resend sending key in `RESEND_API_KEY` authorized for `autofill-test@papamo.dev`. Set the user's Gmail filter to include that sender. The recipient address goes to Resend for delivery and is not written to the alias database. The server keeps a five-minute challenge in memory and validates a receipt delivered only over the account alias stream. Clicking the sample field's autofill suggestion completes setup.
 
