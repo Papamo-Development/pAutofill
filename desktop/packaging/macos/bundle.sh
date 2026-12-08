@@ -5,12 +5,18 @@ set -eu
 profile="${1:-release}"
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 binary="$root/target/$profile/pautofill"
-[ -x "$binary" ] || { echo "Build first: cargo build -p pautofill-desktop (add --release for release)" >&2; exit 1; }
+[ -x "$binary" ] || { echo "Build first: cargo build -p pautofill-desktop (add --release for release; for Intel Macs too, also --target x86_64-apple-darwin)" >&2; exit 1; }
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/desktop/app/Cargo.toml" | head -1)"
 app="$root/target/$profile/pAutofill.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$binary" "$app/Contents/MacOS/pautofill"
+intel="$root/target/x86_64-apple-darwin/$profile/pautofill"
+if [ "$profile" = release ] && [ -x "$intel" ]; then
+  # One app for Apple silicon and Intel Macs.
+  lipo -create "$binary" "$intel" -output "$app/Contents/MacOS/pautofill"
+else
+  cp "$binary" "$app/Contents/MacOS/pautofill"
+fi
 sed "s/VERSION/$version/g" "$root/desktop/packaging/macos/Info.plist" > "$app/Contents/Info.plist"
 # The app icon, in every size macOS asks for, from the same image the extension uses.
 set="$(mktemp -d)/pAutofill.iconset"
