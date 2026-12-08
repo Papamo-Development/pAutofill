@@ -99,6 +99,20 @@ d.setAuthTag(bytes.subarray(-16));process.stdout.write(Buffer.concat([d.update(b
             call(url,grant,payload,"PUT",204)
             call(url,grant,payload,"PUT",409)
             assert call(url,grant,method="GET")["items"] == payload["items"]
-        print("PASS: restart, isolated aliases, STARTTLS, SMTP, encrypted OTP, confirmation replay, account grants and vaults")
+        day = call("/v1/account/exchange", "local-test-key", {"subject":"desk","plus":True})
+        desk = call("/v1/account/exchange", "local-test-key", {"subject":"desk","plus":True,"desktop":True})
+        year = 365 * 86400000
+        assert year - 120000 < desk["expires"] - day["expires"] + 86400000 <= year + 120000
+        assert desk["plus_expires"] < desk["expires"] and day["plus_expires"] == day["expires"]
+        assert call("/v1/aliases", desk["token"], {"scope":"account"}) == call("/v1/aliases", day["token"], {"scope":"account"})
+        listed = call("/v1/account/sessions", day["token"], method="GET")["sessions"]
+        assert [s["current"] for s in listed] == [False, True] and all(s["plus"] for s in listed)
+        call("/v1/account/sessions", token, method="GET", expected=403)
+        call("/v1/account/session", token, method="DELETE", expected=403)
+        call("/v1/account/sessions/" + listed[0]["id"], day["token"], method="DELETE", expected=204)
+        call("/v1/aliases", desk["token"], {"scope":"account"}, expected=401)
+        call("/v1/account/session", day["token"], method="DELETE", expected=204)
+        call("/v1/account/sessions", day["token"], method="GET", expected=401)
+        print("PASS: restart, isolated aliases, STARTTLS, SMTP, encrypted OTP, confirmation replay, account grants, vaults, desktop sessions and sign-out")
     finally:
         proc.terminate(); proc.wait()

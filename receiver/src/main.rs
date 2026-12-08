@@ -195,6 +195,8 @@ async fn main() -> anyhow::Result<()> {
     );
     let db = Connection::open(setting("PAUTOFILL_DB", "pautofill.sqlite"))?;
     db.execute_batch(include_str!("schema.sql"))?;
+    #[cfg(feature = "hosted")]
+    hosted::migrate(&db)?;
     let app = Arc::new(Service {
         db: Mutex::new(db),
         domain,
