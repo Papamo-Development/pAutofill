@@ -203,13 +203,19 @@ async function renderRecent() {
   const historyOwners=new Set(rows.map(row=>row.owner));
   const [active]=await api.tabs.query({active:true,currentWindow:true});
   const origin=active?.url?.startsWith("https://") ? new URL(active.url).origin : null;
+  // When each authenticator row was last used on this site, if ever.
+  let usedHere=()=>0;
   if (owner && origin) {
     const entries=await authenticator.list(autofillAccount.subject);
-    const linked=entries.filter(entry=>entry.sites.includes(origin));
+    // Linked to this site, or used on it before; the ones used here come first.
+    const usage=await totpUsage.load(autofillAccount.subject);
+    const linked=totpUsage.orderEntries(usage,origin,entries.filter(entry=>usedOn(usage,origin,entry)),
+      entries.filter(entry=>entry.sites.includes(origin)).map(entry=>entry.id));
     const generated=await Promise.all(linked.map(async entry=>({
       ...await authenticator.generate(entry), entry, source:"Authenticator", label:entry.name
     })));
     rows.unshift(...generated);
+    usedHere=entry=>usage[origin]?.[entry.id] ?? 0;
   }
   if (generation!==renderGeneration) return;
   const clear=el("clear-recent");
@@ -228,10 +234,24 @@ async function renderRecent() {
   const matches=rows.filter(row=>[row.label,row.source,row.code].join(" ").toLowerCase().includes(query));
   el("recent-empty").hidden=matches.length>0;
   el("recent-empty").textContent=query?"No matching codes.":"New codes will appear here.";
-  for (const row of matches) {
+  // The same groups, in the same order, as the suggestion on a page and the desktop picker.
+  // "Recent" is one list, newest first: a code by when it arrived, an entry by its last use here.
+  const groupOf=row=>row.entry && !usedHere(row.entry) ? "totp" : "recent";
+  const titles={recent:"Recent",totp:"Authenticator"};
+  const when=row=>row.entry ? usedHere(row.entry) : row.receivedAt;
+  const grouped=[...matches.filter(row=>groupOf(row)==="recent").sort((a,b)=>when(b)-when(a)),
+    ...matches.filter(row=>groupOf(row)==="totp")];
+  let lastGroup;
+  for (const row of grouped) {
+    if(groupOf(row)!==lastGroup){
+      lastGroup=groupOf(row);
+      const heading=document.createElement("li");
+      heading.className="group"; heading.textContent=titles[lastGroup];
+      list.append(heading);
+    }
     const li=document.createElement("li"), info=document.createElement("div");
     const label=document.createElement("small"), value=document.createElement("strong"), copy=document.createElement("button");
-    label.textContent=[row.source,row.label].filter(Boolean).join(" · ");
+    label.textContent=row.label || row.source;
     value.textContent=row.code;
     copy.append(popupIcon("copy"));copy.title="Copy code";
     copy.setAttribute("aria-label","Copy "+row.source+" code "+row.code);
@@ -241,8 +261,10 @@ async function renderRecent() {
         let code=row.code;
         if(row.entry){
           const [tab]=await api.tabs.query({active:true,currentWindow:true});
-          if(!tab?.url?.startsWith("https://") || !row.entry.sites.includes(new URL(tab.url).origin) || await authOwner()!==row.entry.owner){await renderRecent();return;}
+          const here=tab?.url?.startsWith("https://") ? new URL(tab.url).origin : null;
+          if(!here || await authOwner()!==row.entry.owner || !usedOn(await totpUsage.load(row.entry.owner),here,row.entry)){await renderRecent();return;}
           code=(await authenticator.generate(row.entry)).code;
+          await totpUsage.record(row.entry.owner,here,row.entry.id);
         }
         await navigator.clipboard.writeText(code);copy.replaceChildren(popupIcon("check"));el("copy-status").textContent="Code copied."; }
       catch { el("copy-status").textContent="Select the code to copy it manually."; }
@@ -253,6 +275,13 @@ async function renderRecent() {
       time.dateTime=received.toISOString();
       time.textContent="Received "+received.toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"});
       if(row.expires<=Date.now()){copy.disabled=true;time.textContent+=" · Copy expired";}
+      info.append(time);
+    }
+    if(row.entry && usedHere(row.entry)){
+      // The same words as the desktop picker: when the entry was last used on this site.
+      const minutes=Math.floor((Date.now()-usedHere(row.entry))/60000), time=document.createElement("time");
+      time.dateTime=new Date(usedHere(row.entry)).toISOString();
+      time.textContent="Used "+(minutes<1 ? "just now" : minutes<60 ? minutes+" min ago" : Math.floor(minutes/60)+" hr ago");
       info.append(time);
     }
     const badge=row.entry ? totpClock(row.entry.period,row.expires) : document.createElement("span");
@@ -357,6 +386,9 @@ function sitesFrom(group) {
   const values=Array.from(group.querySelectorAll("input"), input=>input.value.trim()).filter(Boolean);
   return [...new Set(values.map(authenticator.origin))];
 }
+function usedOn(usage,origin,entry) {
+  return entry.sites.includes(origin) || !!usage[origin]?.[entry.id];
+}
 async function authOwner() {
   const {autofillAccount}=await api.storage.session.get("autofillAccount");
   return autofillAccount?.expires>Date.now()?autofillAccount.subject:null;
@@ -410,7 +442,13 @@ async function showAuthenticator() {
   if(generation!==authRender)return;
   if(!entries.length){el("auth-status").textContent="No authenticators yet.";return;}
   const codes=[];
-  for(const entry of entries.sort((a,b)=>a.name.localeCompare(b.name))) {
+  // Drop usage of removed entries, then list the ones used on this tab's site first.
+  const origin=tabOrigin();
+  const usage=await totpUsage.forget(owner,entries.map(entry=>entry.id)).catch(()=>({}));
+  if(generation!==authRender)return;
+  const ordered=origin ? totpUsage.orderEntries(usage,origin,entries,entries.filter(entry=>entry.sites.includes(origin)).map(entry=>entry.id))
+    : totpUsage.orderEntries(usage,"",entries,[]);
+  for(const entry of ordered) {
     const row=document.createElement("li"),info=document.createElement("div");
     const title=document.createElement("small"),value=document.createElement("strong");
     title.textContent=entry.name;info.append(title,value);codes.push({entry,value,row});
@@ -418,6 +456,7 @@ async function showAuthenticator() {
     copy.onclick=async()=>{try{
       if(await authOwner()!==owner)return;
       await navigator.clipboard.writeText((await authenticator.generate(entry)).code);
+      if(origin)await totpUsage.record(owner,origin,entry.id).catch(()=>{});
       el("auth-status").textContent="Code copied.";
     }catch{el("auth-status").textContent="Could not copy code.";}};
     edit.onclick=()=>{
@@ -549,6 +588,49 @@ el("auth-form").onsubmit=async event=>{
 };
 
 for (const id of ["email","local","connect","enable"]) loadingButton(id);
+
+// pAutofill desktop app: shown when it runs on this computer or this browser is connected to it.
+const desktopApp="http://127.0.0.1:47835";
+let desktopDetected=false;
+async function showDesktopApp(){
+  const {bridgeToken}=await api.storage.local.get("bridgeToken");
+  const {bridgeAsk,bridgeNote}=await api.storage.session.get(["bridgeAsk","bridgeNote"]);
+  const connected=!!bridgeToken;
+  el("desktop-app").hidden=!connected && !desktopDetected;
+  el("bridge-label").textContent=connected?"Disconnect desktop app":"Connect desktop app";
+  el("bridge-state").textContent=connected ? bridgeNote || (desktopDetected?"Connected":"Connected · app not running") : {
+    waiting:"Click Allow in pAutofill to finish.",
+    denied:"pAutofill didn’t allow it. Choose Connect to retry.",
+    expired:"No answer from pAutofill. Choose Connect again.",
+    unreachable:"pAutofill closed. Open it and try again."
+  }[bridgeAsk?.state] ?? "Share your sign-in and authenticators with the app";
+}
+el("bridge").onclick=async()=>{
+  const {bridgeToken}=await api.storage.local.get("bridgeToken");
+  try{
+    if(bridgeToken){
+      if(!await api.runtime.sendMessage({type:"bridge:disconnect"}))throw Error();
+      status("Disconnected from the desktop app.");
+    }else{
+      if(!await api.runtime.sendMessage({type:"bridge:connect"}))throw Error();
+      status("Click Allow in pAutofill to finish.");
+    }
+  }catch{status("Could not reach pAutofill on this computer. Open it and try again.");}
+  await showDesktopApp();
+};
+loadingButton("bridge");
+api.storage.onChanged.addListener((changes,area)=>{
+  if((area==="local" && changes.bridgeToken) || (area==="session" && (changes.bridgeAsk || changes.bridgeNote)))void showDesktopApp();
+});
+(async()=>{
+  try{
+    const r=await fetch(desktopApp+"/.well-known/pautofill",{credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(1200)});
+    desktopDetected=r.ok && (await r.json()).service==="pautofill";
+  }catch{desktopDetected=false;}
+  await showDesktopApp();
+  // Opening the popup also reconnects the app's event stream if the worker had stopped.
+  if(desktopDetected)void api.runtime.sendMessage({type:"bridge:wake"}).catch(()=>{});
+})();
 
 el("export-auth").onclick=async()=>{
   const owner=await authOwner();

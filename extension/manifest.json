@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "pAutofill",
-  "version": "0.8.6",
+  "version": "0.9.0",
   "homepage_url": "https://www.papamo.dev/autofill",
   "description": "Fill verification codes from your email alias or pSMS inbox.",
   "action": {

@@ -1,0 +1,36 @@
+[package]
+name = "pautofill-core"
+version = "0.1.0"
+description = "Shared logic for the pAutofill desktop app: TOTP, SMS and email codes, vault sync and the browser bridge protocol."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rsa.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "net", "io-util"] }

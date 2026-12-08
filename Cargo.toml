@@ -1,0 +1,56 @@
+[workspace]
+resolver = "3"
+members = ["desktop/core", "desktop/app"]
+# The receiver keeps its own Cargo.lock and the reproducible source package built by
+# scripts/package-receiver.py, so it stays outside the workspace.
+exclude = ["receiver"]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/keenplify/pAutofill"
+rust-version = "1.89"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Types are named after their module (vault::VaultError reads better at call sites than Error).
+module_name_repetitions = "allow"
+# Every fallible function returns one module error type whose variants are documented.
+missing_errors_doc = "allow"
+# Too noisy for small accessors and constructors.
+must_use_candidate = "allow"
+# `expect` is used only where failure is impossible (fixed-size keys, serializing plain structs).
+missing_panics_doc = "allow"
+
+[workspace.dependencies]
+aes-gcm = "0.11"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json"] }
+base64 = "0.23"
+bip39 = { version = "3", default-features = false, features = ["std"] }
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
+hkdf = "0.13"
+hmac = "0.13"
+indexmap = "2"
+# The system keychain: Keychain on macOS, Credential Manager on Windows, Secret Service on Linux.
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+open = "5"
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "std"] }
+regex = { version = "1", default-features = false, features = ["std", "perf"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+rsa = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.11"
+sha2 = "0.11"
+thiserror = "2"
+tokio = { version = "1", features = ["time"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+zeroize = { version = "1", features = ["derive"] }

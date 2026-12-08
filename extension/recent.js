@@ -34,8 +34,9 @@ const recentCodes = (() => {
       for (const item of incoming) {
         const row = {...item, receivedAt:receivedTime(item)};
         if (!/^\d{4,8}$/.test(row.code) || !Number.isFinite(row.receivedAt) || !Number.isFinite(row.expires)) continue;
-        const same = rows.find(other => other.owner === row.owner && other.source === row.source &&
-          other.label === row.label && other.code === row.code);
+        // The setup tab and the desktop app can both deliver one email; they may name its sender differently.
+        const same = rows.find(other => other.owner === row.owner && other.source === row.source && other.code === row.code &&
+          (other.label === row.label || (row.source === "Email" && Math.abs(other.expires - row.expires) < 60_000)));
         if (!same) rows.push(row);
         else if (row.receivedAt > same.receivedAt) Object.assign(same,row);
       }

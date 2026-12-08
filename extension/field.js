@@ -2,7 +2,7 @@
   if (window.top !== window || globalThis.psmsSuggestionInstalled) return;
   globalThis.psmsSuggestionInstalled=true;
   const api=globalThis.browser ?? chrome;
-  let field, host, timer, retry, stream, expiresTimer, generation=0, filling=false;
+  let field, host, tip, timer, retry, stream, expiresTimer, generation=0, filling=false;
   function clear(){
     generation++; clearInterval(timer); clearTimeout(retry); clearTimeout(expiresTimer); stream?.disconnect(); stream=null;
     host?.remove(); host=null; field=null;
@@ -104,8 +104,79 @@
       return;
     }
     host.style.removeProperty("display");
-    host.style.setProperty("left",Math.max(4,Math.min(r.left,innerWidth-178))+"px","important");
-    host.style.setProperty("top",(r.bottom+54<=innerHeight?r.bottom+5:Math.max(4,r.top-51))+"px","important");
+    host.style.setProperty("left",Math.max(4,Math.min(r.left,innerWidth-312))+"px","important");
+    // Measure the suggestions, which may hold several; keep them on screen.
+    const height=host.getBoundingClientRect().height||46, below=r.bottom+height+12<=innerHeight;
+    host.style.setProperty("top",(below?r.bottom+9:Math.max(4,Math.min(r.top-height-9,innerHeight-height-4)))+"px","important");
+    // The arrow sits on the edge nearest the field, a little in from the field's left edge.
+    if(tip){
+      tip.className=below?"tip":"tip up";
+      tip.style.left=Math.max(16,Math.min(r.left-host.getBoundingClientRect().left+18,276))+"px";
+    }
+  }
+  // The same panel as the desktop picker: groups under headings, a bar to move between them
+  // when there is more than one, and a close button.
+  const GROUPS=[
+    ["recent","Recent",'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
+    ["totp","Authenticator",'<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>']
+  ];
+  const PANEL_CSS=`
+    :host{all:initial}
+    .panel,.tip{--ink:#16181d;--muted:#16181db3;--row:#ffffff8c;--on:#ffffffeb;--ring:#16181d40;--tint:#f4f4f7cc;--veil:#f4f4f799}
+    .panel{position:relative;overflow:hidden;
+      box-sizing:border-box;width:304px;padding:10px;display:grid;gap:7px;border-radius:16px;border:1px solid var(--ring);
+      background:var(--tint);color:var(--ink);font:500 13px system-ui,sans-serif;
+      -webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);box-shadow:0 10px 34px #0000003d}
+    @media (prefers-color-scheme:dark){.panel,.tip{--ink:#fff;--muted:#ffffffb3;--row:#ffffff14;--on:#ffffff3d;--ring:#ffffff40;--tint:#1c1c20c7;--veil:#1c1c2080}}
+    .tip{position:absolute;top:-6px;z-index:1;box-sizing:border-box;width:12px;height:12px;transform:rotate(45deg);
+      background:var(--tint);border:1px solid var(--ring);clip-path:polygon(0 0,100% 0,0 100%);
+      -webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px)}
+    .tip.up{top:auto;bottom:-6px;clip-path:polygon(100% 100%,0 100%,100% 0)}
+    header{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px}
+    header span{flex:1}
+    .logo{width:18px;height:18px;border-radius:5px}
+    button{all:unset;box-sizing:border-box;cursor:pointer}
+    .close,.tab{display:grid;place-items:center;border-radius:50%;color:var(--muted)}
+    .close{width:19px;height:19px;background:var(--row)}
+    .close:hover,.tab.on{background:var(--on);color:var(--ink)}
+    .tab{width:24px;height:24px}
+    svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .rows{display:grid;gap:5px;max-height:186px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--ring) transparent;
+      grid-template-columns:minmax(0,1fr)}
+    .barred{padding-bottom:0}
+    .barred .rows{max-height:226px;padding-bottom:42px;box-sizing:border-box}
+    h2{all:unset;display:block;padding:3px 3px 0;color:var(--muted);font-size:11px}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:10px;height:38px;padding:0 11px;border-radius:9px;
+      border:1px solid transparent;background:var(--row);color:var(--ink)}
+    .row:hover,.row:focus-visible{background:var(--on);border-color:var(--ring)}
+    .who{flex:1;min-width:0;overflow:hidden;display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+    .who b{flex:none;max-width:65%;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+    .who small{min-width:0;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis}
+    .row strong{font:600 14px system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+    nav{position:absolute;left:0;right:0;bottom:0;height:36px;padding:0 10px;display:flex;align-items:center;gap:3px;
+      border-top:1px solid var(--row);background:var(--veil);
+      -webkit-backdrop-filter:blur(14px) saturate(1.6);backdrop-filter:blur(14px) saturate(1.6)}
+    .pie{flex:none;width:13px;height:13px;margin-left:7px;border-radius:50%;
+      background:conic-gradient(var(--muted) calc(var(--left,1)*1turn),var(--row) 0)}
+    .pie.low{background:conic-gradient(#ff6b61 calc(var(--left,1)*1turn),var(--row) 0);animation:blink 1s ease-in-out infinite}
+    @keyframes blink{50%{opacity:.25}}
+    .code{display:flex;align-items:center}
+  `;
+  const LOGO='<svg class="logo" viewBox="0 0 24 24" style="stroke:none"><rect width="24" height="24" rx="6" fill="#0d1a12"/><path d="M7 5.5v8h8.5m-3-3.2 3.2 3.2-3.2 3.2" fill="none" stroke="#b9f24a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const icon=paths=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+paths+"</svg>";
+  // "Recent" is one list, newest first: a code by when it arrived, an authenticator entry by when
+  // it was last used on this site. The desktop picker does the same.
+  const ago=at=>{
+    const minutes=Math.floor((Date.now()-at)/60000);
+    return minutes<1 ? "just now" : minutes<60 ? minutes+" min ago" : Math.floor(minutes/60)+" hr ago";
+  };
+  function describe(option){
+    if(option.authenticatorName) return {group:option.recent?"recent":"totp",at:option.recent,name:option.authenticatorName,
+      detail:option.recent?"used "+ago(option.recent):"",
+      value:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code};
+    if(option.offer) return {group:"recent",at:Infinity,name:"Email code",detail:location.hostname,value:"Fill"};
+    return {group:"recent",at:option.expires-300000,name:option.sender,detail:"Text · "+(option.verified?"for this site · ":"")+ago(option.expires-300000),
+      value:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code};
   }
   function display(el,data,onFilled,onExpiry){
     host?.remove(); clearTimeout(expiresTimer);
@@ -113,28 +184,85 @@
     host.style.cssText="all:initial!important;position:fixed!important;z-index:2147483647!important";
     const root=host.attachShadow({mode:"closed"});
     const options=[data,...(data.alternatives??[])];
-    for(const option of options) {
-    const button=document.createElement("button");
-    button.type="button";
-    button.style.cssText="display:grid;gap:2px;min-width:144px;max-width:250px;padding:6px 14px;border:1px solid #c4c5cb;border-radius:9px;background:#f7f6fb;color:#202126;box-shadow:0 3px 12px #1414222b;font:500 12px system-ui;cursor:pointer";
-    if(matchMedia("(prefers-color-scheme: dark)").matches){button.style.background="#34363d";button.style.color="#f5f5f7";button.style.borderColor="#555861"}
-    const caption=document.createElement("span");
-    caption.textContent=option.authenticatorName?"Authenticator · "+option.authenticatorName:option.offer?"Email code received":(option.verified?"Autofill from ":"Code from ")+option.sender;
-    const code=document.createElement("strong");
-    code.textContent=option.offer && !option.authenticatorName?"Fill on "+location.hostname:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code;
-    code.style.cssText="font:600 17px system-ui;font-variant-numeric:tabular-nums";
-    button.append(caption,code);
-    button.onpointerdown=e=>e.preventDefault();
-    button.onclick=async e=>{
-      if(!e.isTrusted || Date.now()>=option.expires || !el.isConnected || !eligible(el) || document.visibilityState!=="visible"){clear();return}
-      const choice=option.offer ? await api.runtime.sendMessage({type:"email:accept",offer:option.offer}).catch(()=>null) : option;
-      if (!choice?.code || choice.expires<=Date.now() || !el.isConnected || !eligible(el) || document.visibilityState!=="visible") {clear();return;}
-      clear();
-      await fill(el,choice.code);
-      if (onFilled && el.value===choice.code) await onFilled();
-    };
-    root.append(button);
+    const style=document.createElement("style"); style.textContent=PANEL_CSS;
+    const panel=document.createElement("div"); panel.className="panel";
+    // Clicking the panel must not take focus from the field it fills.
+    panel.onpointerdown=e=>e.preventDefault();
+    const header=document.createElement("header");
+    header.innerHTML=LOGO+"<span>pAutofill</span>";
+    const close=document.createElement("button");
+    close.type="button"; close.className="close"; close.title="Close"; close.innerHTML=icon('<path d="M6 6l12 12M18 6 6 18"/>');
+    close.onclick=()=>{dismissed.add(el);clear()};
+    header.append(close);
+    const rows=document.createElement("div"); rows.className="rows";
+    const headings=new Map(), pies=[];
+    for(const [group,title] of GROUPS) {
+      const members=options.map(option=>[option,describe(option)]).filter(([,shown])=>shown.group===group);
+      if(!members.length) continue;
+      if(group==="recent") members.sort((a,b)=>b[1].at-a[1].at);
+      const heading=document.createElement("h2"); heading.textContent=title;
+      headings.set(group,heading); rows.append(heading);
+      for(const [option,shown] of members) {
+        const button=document.createElement("button");
+        button.type="button"; button.className="row";
+        const who=document.createElement("span"),name=document.createElement("b"),value=document.createElement("strong");
+        who.className="who"; name.textContent=shown.name; who.append(name);
+        if(shown.detail){const detail=document.createElement("small");detail.textContent=shown.detail;who.append(detail)}
+        value.textContent=shown.value;
+        const code=document.createElement("span"); code.className="code"; code.append(value);
+        // Authenticator codes show how long they have left, as the desktop picker does.
+        if(option.authenticatorName && option.period){
+          const pie=document.createElement("i"); pie.className="pie"; code.append(pie);
+          pies.push([pie,option]);
+        }
+        button.append(who,code);
+        button.onclick=async e=>{
+          if(!e.isTrusted || Date.now()>=option.expires || !el.isConnected || !eligible(el) || document.visibilityState!=="visible"){clear();return}
+          const choice=option.offer ? await api.runtime.sendMessage({type:"email:accept",offer:option.offer}).catch(()=>null) : option;
+          if (!choice?.code || choice.expires<=Date.now() || !el.isConnected || !eligible(el) || document.visibilityState!=="visible") {clear();return;}
+          clear();
+          await fill(el,choice.code);
+          if (onFilled && el.value===choice.code) await onFilled();
+        };
+        rows.append(button);
+      }
     }
+    panel.append(header,rows);
+    // With a single group there is nothing to move between, so the bar is left out.
+    if(headings.size>1) {
+      const bar=document.createElement("nav"),tabs=new Map();
+      for(const [group,title,paths] of GROUPS) {
+        const heading=headings.get(group); if(!heading) continue;
+        const tab=document.createElement("button");
+        tab.type="button"; tab.className="tab"; tab.title=title; tab.innerHTML=icon(paths);
+        tab.onclick=()=>{rows.scrollTop=heading.offsetTop-rows.offsetTop};
+        tabs.set(group,tab); bar.append(tab);
+      }
+      // Mark the group at the top of what is showing; at the very bottom, the last one.
+      const mark=()=>{
+        const top=rows.scrollTop+rows.offsetTop+4, atEnd=rows.scrollTop>0 && rows.scrollTop+rows.clientHeight>=rows.scrollHeight-1;
+        let current=[...headings.keys()][0];
+        for(const [group,heading] of headings) if(atEnd || heading.offsetTop<=top) current=group;
+        for(const [group,tab] of tabs) tab.classList.toggle("on",group===current);
+      };
+      rows.addEventListener("scroll",mark,{passive:true});
+      // The bar floats over the bottom of the list, frosting the rows that pass under it.
+      panel.classList.add("barred");
+      panel.append(bar); queueMicrotask(mark);
+    }
+    tip=document.createElement("div"); tip.className="tip";
+    root.append(style,tip,panel);
+    // The circles empty smoothly, and turn red and blink for the last five seconds.
+    const shown=host, sweep=()=>{
+      if(host!==shown) return;
+      for(const [pie,option] of pies){
+        const left=Math.max(0,option.expires-Date.now())/1000;
+        pie.style.setProperty("--left",Math.min(1,left/option.period));
+        pie.classList.toggle("low",left<5);
+      }
+      requestAnimationFrame(sweep);
+    };
+    if(pies.length) requestAnimationFrame(sweep);
     document.documentElement.append(host);position();
     const expires=Math.min(...options.map(option=>option.expires));
     expiresTimer=setTimeout(()=>{

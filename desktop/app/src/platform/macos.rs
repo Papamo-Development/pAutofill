@@ -1,0 +1,358 @@
+use core_graphics::{
+    event::{CGEvent, CGEventTapLocation},
+    event_source::{CGEventSource, CGEventSourceStateID},
+};
+use std::time::Duration;
+
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: *const std::ffi::c_void) -> bool;
+}
+
+pub fn can_type() -> bool {
+    unsafe { AXIsProcessTrusted() }
+}
+
+/// Types text into the app in front, one character at a time.
+pub fn type_text(text: &str) {
+    let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else {
+        return;
+    };
+    for ch in text.chars() {
+        for down in [true, false] {
+            if let Ok(event) = CGEvent::new_keyboard_event(source.clone(), 0, down) {
+                event.set_string(&ch.to_string());
+                event.post(CGEventTapLocation::HID);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+/// A rectangle on screen in points, measured from the top left of the main display.
+#[derive(Clone, Copy, Debug)]
+pub struct ScreenRect {
+    pub x: f64,
+    pub y: f64,
+    /// Zero when only the text cursor is known.
+    #[allow(dead_code)]
+    pub width: f64,
+    pub height: f64,
+}
+
+mod ax {
+    use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
+    use core_foundation::string::{CFString, CFStringRef};
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Point {
+        pub x: f64,
+        pub y: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Size {
+        pub width: f64,
+        pub height: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Rect {
+        pub origin: Point,
+        pub size: Size,
+    }
+    pub const POINT: u32 = 1;
+    pub const SIZE: u32 = 2;
+    pub const RECT: u32 = 3;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXUIElementCreateSystemWide() -> CFTypeRef;
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+        fn AXUIElementCopyAttributeValue(
+            element: CFTypeRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> i32;
+        fn AXUIElementCopyParameterizedAttributeValue(
+            element: CFTypeRef,
+            attribute: CFStringRef,
+            parameter: CFTypeRef,
+            value: *mut CFTypeRef,
+        ) -> i32;
+        fn AXUIElementSetAttributeValue(
+            element: CFTypeRef,
+            attribute: CFStringRef,
+            value: CFTypeRef,
+        ) -> i32;
+        fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> bool;
+    }
+
+    /// An owned Core Foundation value, released when dropped.
+    pub struct Owned(CFTypeRef);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: the pointer came from a Copy or Create function and is released once.
+            unsafe { CFRelease(self.0) }
+        }
+    }
+
+    pub fn system() -> Option<Owned> {
+        // SAFETY: takes no arguments and returns an owned element or null.
+        let element = unsafe { AXUIElementCreateSystemWide() };
+        (!element.is_null()).then(|| Owned(element))
+    }
+
+    /// The accessibility element of a running app.
+    pub fn app(pid: i32) -> Option<Owned> {
+        // SAFETY: takes a process id by value and returns an owned element or null.
+        let element = unsafe { AXUIElementCreateApplication(pid) };
+        (!element.is_null()).then(|| Owned(element))
+    }
+
+    impl Owned {
+        pub fn attribute(&self, name: &'static str) -> Option<Owned> {
+            let name = CFString::from_static_string(name);
+            let mut value: CFTypeRef = std::ptr::null();
+            // SAFETY: the element and attribute name are live for the call, and `value` is a
+            // valid place for the result, which the caller then owns.
+            let status = unsafe {
+                AXUIElementCopyAttributeValue(self.0, name.as_concrete_TypeRef(), &raw mut value)
+            };
+            if std::env::var_os("PAUTOFILL_DEBUG").is_some() {
+                eprintln!("ax {name} -> {status}");
+            }
+            (status == 0 && !value.is_null()).then(|| Owned(value))
+        }
+        pub fn parameterized(&self, name: &'static str, parameter: &Owned) -> Option<Owned> {
+            let name = CFString::from_static_string(name);
+            let mut value: CFTypeRef = std::ptr::null();
+            // SAFETY: as in `attribute`; the parameter is a live value this process owns.
+            let status = unsafe {
+                AXUIElementCopyParameterizedAttributeValue(
+                    self.0,
+                    name.as_concrete_TypeRef(),
+                    parameter.0,
+                    &raw mut value,
+                )
+            };
+            (status == 0 && !value.is_null()).then(|| Owned(value))
+        }
+        /// The value as text, when it is a string.
+        pub fn text(&self) -> Option<String> {
+            use core_foundation::base::CFGetTypeID;
+            // SAFETY: the value is live, and it is only read as a string after its type is
+            // checked; the get rule leaves this wrapper's own reference in place.
+            unsafe {
+                (CFGetTypeID(self.0) == CFString::type_id())
+                    .then(|| CFString::wrap_under_get_rule(self.0.cast()).to_string())
+            }
+        }
+        /// Sets a boolean attribute to true; apps that do not know it ignore the request.
+        pub fn enable(&self, name: &'static str) {
+            use core_foundation::boolean::CFBoolean;
+            let name = CFString::from_static_string(name);
+            // SAFETY: the element, name and value are all live for the call.
+            unsafe {
+                AXUIElementSetAttributeValue(
+                    self.0,
+                    name.as_concrete_TypeRef(),
+                    CFBoolean::true_value().as_CFTypeRef(),
+                );
+            }
+        }
+        /// Reads an `AXValue` of the given kind into `T`, which must be that kind's C type.
+        pub fn value<T: Default>(&self, kind: u32) -> Option<T> {
+            let mut out = T::default();
+            // SAFETY: callers pair each kind with its matching `repr(C)` type, and
+            // AXValueGetValue returns false without writing when the value is another kind.
+            let ok = unsafe { AXValueGetValue(self.0, kind, (&raw mut out).cast()) };
+            ok.then_some(out)
+        }
+    }
+}
+
+/// Where the text cursor of the focused field is, or failing that the field itself. Needs
+/// Accessibility permission, and the app in front has to report it; many do not.
+pub fn focused_field() -> Option<ScreenRect> {
+    // For screenshots: `PAUTOFILL_AT=x,y,height` stands in for the text cursor.
+    if let Ok(at) = std::env::var("PAUTOFILL_AT") {
+        let mut parts = at
+            .split(',')
+            .filter_map(|part| part.trim().parse::<f64>().ok());
+        if let (Some(x), Some(y), Some(height)) = (parts.next(), parts.next(), parts.next()) {
+            return Some(ScreenRect {
+                x,
+                y,
+                width: 0.,
+                height,
+            });
+        }
+    }
+    if !can_type() {
+        return None;
+    }
+    if let Some(found) = read_field() {
+        return Some(found);
+    }
+    // Chromium and Electron apps build their accessibility tree only when asked. Ask, give the
+    // app a moment, and look again; the tree stays on for later presses.
+    let app = front()?;
+    app.enable("AXManualAccessibility");
+    app.enable("AXEnhancedUserInterface");
+    std::thread::sleep(Duration::from_millis(150));
+    read_field()
+}
+
+/// The app in front, asked by process id: the system-wide element often has no answer.
+fn front() -> Option<ax::Owned> {
+    frontmost_pid()
+        .and_then(ax::app)
+        .or_else(|| ax::system()?.attribute("AXFocusedApplication"))
+}
+
+fn read_field() -> Option<ScreenRect> {
+    let field = front()
+        .and_then(|app| app.attribute("AXFocusedUIElement"))
+        .or_else(|| ax::system()?.attribute("AXFocusedUIElement"));
+    let field = field?;
+    // Only something text goes into counts; a focused button or list is not a place to point.
+    let role = field
+        .attribute("AXRole")
+        .and_then(|role| role.text())
+        .unwrap_or_default();
+    let page = role == "AXWebArea";
+    if !page
+        && !["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(&role.as_str())
+    {
+        return None;
+    }
+    let caret = field
+        .attribute("AXSelectedTextRange")
+        .and_then(|range| field.parameterized("AXBoundsForRange", &range))
+        .and_then(|bounds| bounds.value::<ax::Rect>(ax::RECT))
+        // Some apps answer with an empty rectangle at the origin when they cannot tell.
+        .filter(|rect| rect.size.height > 0. && (rect.origin.x != 0. || rect.origin.y != 0.));
+    let frame = field
+        .attribute("AXPosition")
+        .and_then(|v| v.value::<ax::Point>(ax::POINT))
+        .zip(
+            field
+                .attribute("AXSize")
+                .and_then(|v| v.value::<ax::Size>(ax::SIZE)),
+        );
+    // Some apps, Electron ones among them, report a stale cursor somewhere outside the field.
+    let caret = caret.filter(|rect| {
+        frame.is_none_or(|(origin, size)| {
+            let (x, y) = (rect.origin.x, rect.origin.y + rect.size.height / 2.);
+            x >= origin.x - 2.
+                && x <= origin.x + size.width + 2.
+                && y >= origin.y - 2.
+                && y <= origin.y + size.height + 2.
+        })
+    });
+    if std::env::var_os("PAUTOFILL_DEBUG").is_some() {
+        eprintln!(
+            "caret {:?} frame {:?}",
+            caret.map(|r| (r.origin.x, r.origin.y, r.size.height)),
+            frame.map(|(o, s)| (o.x, o.y, s.width, s.height))
+        );
+    }
+    let rect = match (caret, frame) {
+        (Some(rect), _) => rect,
+        // A whole page or document rather than a field says nothing about where to point.
+        (None, Some((origin, size))) if !page && size.height <= 160. => ax::Rect { origin, size },
+        _ => return None,
+    };
+    (rect.size.height > 0.).then_some(ScreenRect {
+        x: rect.origin.x,
+        y: rect.origin.y,
+        width: rect.size.width,
+        height: rect.size.height,
+    })
+}
+
+/// Where the pointer is, for when the focused field cannot be found.
+pub fn pointer() -> Option<ScreenRect> {
+    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).ok()?;
+    let at = CGEvent::new(source).ok()?.location();
+    Some(ScreenRect {
+        x: at.x,
+        y: at.y,
+        width: 0.,
+        height: 0.,
+    })
+}
+
+/// The process id of the app in front, the one whose field the picker is for.
+pub fn frontmost_pid() -> Option<i32> {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    // SAFETY: documented AppKit selectors with matching types; both objects may be nil.
+    unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        if workspace.is_null() {
+            return None;
+        }
+        let app: *mut AnyObject = msg_send![workspace, frontmostApplication];
+        if app.is_null() {
+            return None;
+        }
+        let pid: i32 = msg_send![app, processIdentifier];
+        (pid > 0).then_some(pid)
+    }
+}
+
+/// The bundle identifier of the app in front: the context authenticator use is remembered
+/// under, so each app lists the entries used in it first.
+pub fn frontmost_app() -> Option<String> {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    // SAFETY: documented AppKit selectors with matching types; any of the objects may be nil,
+    // and the UTF-8 pointer is read before the string it belongs to can go away.
+    unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        if workspace.is_null() {
+            return None;
+        }
+        let app: *mut AnyObject = msg_send![workspace, frontmostApplication];
+        if app.is_null() {
+            return None;
+        }
+        let name: *mut AnyObject = msg_send![app, bundleIdentifier];
+        if name.is_null() {
+            return None;
+        }
+        let text: *const std::ffi::c_char = msg_send![name, UTF8String];
+        (!text.is_null()).then(|| {
+            std::ffi::CStr::from_ptr(text)
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+}
+
+/// Asks macOS to let pAutofill type: shows the system's own request and opens the
+/// Accessibility pane of System Settings, where pAutofill is switched on.
+pub fn request_typing_permission() {
+    use core_foundation::{
+        base::TCFType as _, boolean::CFBoolean, dictionary::CFDictionary, string::CFString,
+    };
+    if !can_type() {
+        // A switch left on from an earlier copy of the app no longer counts, and macOS will
+        // neither honour it nor ask again while it is there. Clearing pAutofill's own entry
+        // lets the request below start afresh.
+        let _ = std::process::Command::new("/usr/bin/tccutil")
+            .args(["reset", "Accessibility", "dev.papamo.pautofill"])
+            .status();
+        let ask = CFDictionary::from_CFType_pairs(&[(
+            CFString::from_static_string("AXTrustedCheckOptionPrompt"),
+            CFBoolean::true_value(),
+        )]);
+        // SAFETY: the dictionary is a live CFDictionary for the length of the call.
+        unsafe { AXIsProcessTrustedWithOptions(ask.as_concrete_TypeRef().cast()) };
+    }
+    let _ = std::process::Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .spawn();
+}

@@ -85,21 +85,22 @@ const authenticator = (() => {
     }),
     save:entry=>navigator.locks.request("authenticator-writes",()=>run("readwrite",s=>s.put(entry))),
     remove:id=>navigator.locks.request("authenticator-writes",()=>run("readwrite",s=>s.delete(id))),
-    async baseline(owner) {
+    // The cloud vault keeps its baseline under the owner; the desktop app bridge under "bridge:"+owner.
+    async baseline(owner,key=owner) {
       const db=await open();
       return new Promise((resolve,reject)=>{
-        const req=db.transaction("sync").objectStore("sync").get(owner);
+        const req=db.transaction("sync").objectStore("sync").get(key);
         req.onsuccess=()=>resolve(req.result?.hashes ?? {});
         req.onerror=()=>reject(req.error);
       });
     },
-    async applySync(owner,previous,restored,hashes) {
+    async applySync(owner,previous,restored,hashes,key=owner) {
       const db=await open();
       return new Promise((resolve,reject)=>{
         const tx=db.transaction(["accounts","sync"],"readwrite"), store=tx.objectStore("accounts");
         for(const entry of previous)store.delete(entry.id);
         for(const entry of restored)store.add({...entry,owner});
-        tx.objectStore("sync").put({owner,hashes});
+        tx.objectStore("sync").put({owner:key,hashes});
         tx.oncomplete=resolve;
         tx.onabort=()=>reject(tx.error);
       });

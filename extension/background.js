@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("match.js","totp.js","vault.js");
+if (typeof importScripts === "function") importScripts("match.js","totp.js","vault.js","recent.js","usage.js","bridge.js");
 const api = globalThis.browser ?? chrome;
 // 0.3 and earlier added a script per site you enabled; every site now gets one from the
 // manifest, so drop the old ones.
@@ -46,15 +46,27 @@ async function suggest(sender, offer) {
   if (typeof offer==="string" && offer.startsWith("totp:")) {
     const entries=await linkedAuthenticators(origin);
     const selected=entries.find(entry=>"totp:"+entry.id===offer);
-    return selected ? authenticator.generate(selected) : null;
+    if(!selected)return null;
+    await totpUsage.record(selected.owner,origin,selected.id).catch(()=>{});
+    return authenticator.generate(selected);
   }
-  if (offer) return api.runtime.sendMessage({type:"email:redeem",origin,offer}).catch(()=>null);
-  const email = await api.runtime.sendMessage({type:"email:read",origin}).catch(()=>null);
+  // Email codes come from the setup tab or, when connected, the desktop app; a code is filled once.
+  if (typeof offer==="string" && offer.startsWith("app:")) return bridge.redeem(offer);
+  if (offer) {
+    const result = await api.runtime.sendMessage({type:"email:redeem",origin,offer}).catch(()=>null);
+    if (result?.code) await bridge.markUsed(result.code,result.expires).catch(()=>{});
+    return result;
+  }
+  bridge.wake();
+  const email = await bridge.emailOption(await api.runtime.sendMessage({type:"email:read",origin}).catch(()=>null)).catch(()=>null);
   const entries=await linkedAuthenticators(origin);
   const other=email?.expires > Date.now() ? email : await smsSuggestion(sender).catch(()=>null);
   const now=Date.now();
+  // Entries used on this site before carry when, so the suggestion lists them under "Recent".
+  const usage=entries.length ? await totpUsage.load(entries[0].owner).catch(()=>({})) : {};
   const options=await Promise.all(entries.map(async entry=>({
-    ...await authenticator.generate(entry,now), offer:"totp:"+entry.id, authenticatorName:entry.name
+    ...await authenticator.generate(entry,now), offer:"totp:"+entry.id, authenticatorName:entry.name, period:entry.period,
+    ...(usage[origin]?.[entry.id] ? {recent:usage[origin][entry.id]} : {})
   })));
   if(other?.expires>now) options.unshift(other);
   if(!options.length)return null;
@@ -63,7 +75,10 @@ async function suggest(sender, offer) {
 async function linkedAuthenticators(origin) {
   const {autofillAccount}=await api.storage.session.get("autofillAccount");
   if(!autofillAccount || autofillAccount.expires<=Date.now())return [];
-  return (await authenticator.list(autofillAccount.subject)).filter(entry=>entry.sites.includes(origin));
+  // Only linked entries are offered on a page; the ones used here before come first.
+  const linked=(await authenticator.list(autofillAccount.subject)).filter(entry=>entry.sites.includes(origin));
+  const usage=await totpUsage.load(autofillAccount.subject).catch(()=>({}));
+  return totpUsage.orderEntries(usage,origin,linked,linked.map(entry=>entry.id));
 }
 api.runtime.onMessage.addListener((msg,sender,respond)=>{
   const unified = sender.url === api.runtime.getURL("setup.html");
@@ -259,12 +274,17 @@ function scheduleVaultSync(){
 }
 api.runtime.onInstalled.addListener(scheduleVaultSync);
 api.runtime.onStartup.addListener(scheduleVaultSync);
+// The desktop app bridge follows the cloud vault, so it also sends entries the vault just brought in.
+const syncBridge=()=>bridge.syncAuthenticators().catch(()=>{});
 api.alarms.onAlarm.addListener(alarm=>{
-  if(alarm.name===syncAlarm)void authVault.synchronize().catch(()=>{});
+  if(alarm.name===syncAlarm)void authVault.synchronize().catch(()=>{}).finally(syncBridge);
 });
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(msg?.type!=="vault:sync" || sender.id!==api.runtime.id || sender.url!==api.runtime.getURL("popup.html"))return false;
-  authVault.synchronize(msg.enable===true).then(message=>reply({message}),
+  const done=authVault.synchronize(msg.enable===true);
+  done.then(message=>reply({message}),
     ()=>reply({message:"Sync unavailable. Your authenticators are still on this device."}));
+  void done.catch(()=>{}).finally(syncBridge);
   return true;
 });
+bridge.install();

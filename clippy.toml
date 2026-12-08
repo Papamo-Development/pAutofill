@@ -1,0 +1,2 @@
+# Keep in step with workspace.package.rust-version in Cargo.toml.
+msrv = "1.89"

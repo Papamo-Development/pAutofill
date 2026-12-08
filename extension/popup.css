@@ -170,3 +170,47 @@ main { flex:1; overflow:auto; min-height:0; }
 .auth-timing legend { font-weight:650; }
 .auth-timing label { min-width:0; }
 .auth-timing select { width:100%; padding:8px; border:1px solid var(--line); border-radius:5px; font:inherit; background:var(--paper); color:var(--ink); }
+
+/* The same look as the desktop picker and the suggestion on a page: one neutral surface,
+   rounded rows, quiet headings. */
+:root { --paper:#f4f4f7; --ink:#16181d; --muted:#16181db3; --line:#16181d1f; --hover:#16181d14; --night:#0d1a12; --on:#ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --paper:#1c1c20; --ink:#fff; --muted:#ffffffb3; --line:#ffffff26; --hover:#ffffff1f; --on:#ffffff3d; }
+}
+body { --surface:light-dark(#ffffffa6,#ffffff14); font-weight:500; font-size:13px; }
+header { padding:12px 14px 2px; border-bottom:0; background:transparent; color:var(--ink); }
+.brand { gap:7px; font-size:13px; font-weight:500; letter-spacing:0; color:var(--muted); }
+.brand img { width:20px; height:20px; border-radius:5px; }
+.guide { color:var(--muted); }
+.panel { padding:10px 12px; }
+.panel h2, #recent-panel h2 { font-size:11px; font-weight:500; letter-spacing:0; color:var(--muted); }
+.code-search { margin:0 0 8px; border:0; border-radius:9px; }
+.code-search input { padding:7px 0; font-size:13px; }
+#recent-list { gap:5px; list-style:none; }
+#recent-list li, #auth-list li { min-height:40px; padding:5px 6px 5px 10px; border:1px solid transparent; border-radius:9px; background:var(--surface); }
+#auth-list { display:grid; gap:5px; margin:8px 0; }
+#recent-list li:not(.group):hover, #auth-list li:hover { background:var(--on); border-color:var(--line); }
+#recent-list li.group { min-height:0; padding:4px 3px 0; border:0; background:none; color:var(--muted); font-size:11px; }
+#recent-list small, #auth-list small { font-size:12px; color:var(--ink); }
+#recent-list strong, #auth-list strong { font:600 15px/1.35 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+#recent-list time { font-size:10.5px; }
+.source, .source.sms { width:28px; height:28px; border-radius:50%; background:var(--hover); color:var(--muted); }
+.source .icon { width:15px; height:15px; }
+#recent-list button, #auth-list button { border:0; border-radius:50%; }
+#recent-list button:hover, #auth-list button:hover { background:var(--hover); }
+#clear-recent { border:0; border-radius:999px; background:var(--surface); padding:3px 10px; font-size:11px; color:var(--muted); }
+.auth-heading button { border-radius:50%; width:28px; height:28px; font-size:19px; color:#16211b; }
+.tabs { gap:4px; padding:6px 10px 10px; border-top:0; background:transparent; }
+.tabs button { display:flex; align-items:center; justify-content:center; gap:6px; padding:7px 4px; border-radius:999px; font-size:12px; }
+.tabs .icon { width:15px; height:15px; }
+.tabs [aria-selected="true"] { background:var(--on); color:var(--ink); font-weight:500; }
+.settings-list { gap:5px; }
+.settings-list .choice, #signed-out .choice { padding:10px; border:1px solid transparent; border-radius:9px; background:var(--surface); font-weight:500; }
+.settings-list .choice:hover, #signed-out .choice:hover { background:var(--on); border-color:var(--line); }
+#signed-out .choice { margin-top:5px; }
+.plus-banner { margin:10px 12px 0; border-radius:12px; }
+.secondary, input, .auth-timing select { border-radius:9px; }
+.primary { border-radius:9px; }
+/* The groups have their own headings; this one stays for screen readers only. */
+#recent-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.recent-heading { justify-content:flex-end; }

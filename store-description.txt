@@ -4,6 +4,8 @@ SMS codes come from your encrypted pSMS inbox. Connect your hosted Papamo inbox 
 
 For email codes, forward verification emails from your inboxes to your pAutofill alias. Keep the setup tab open to receive new codes. You can copy your alias anytime from Settings.
 
-For authenticator codes, paste a setup key or otpauth link, or import a QR image or Google Authenticator transfer. Link an account to the sites where you use it, or open the Authenticator tab to copy its current code.
+For authenticator codes, paste a setup key or otpauth link, or import a QR image or Google Authenticator transfer. Link an account to the sites where you use it, or open the Authenticator tab to copy its current code. The account you used last on a site is listed first.
+
+With the optional pAutofill desktop app on the same computer, connect it from Settings to share your sign-in and authenticators with it and to get email codes without keeping the setup tab open.
 
 pAutofill and pSMS are open source.

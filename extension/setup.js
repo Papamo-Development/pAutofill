@@ -230,7 +230,8 @@ async function listen(addInbox=false){
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(!sender.tab && sender.id===api.runtime.id && msg?.type==="setup:sms-mismatch")status("The inbox belongs to a different account. Sign in to pSMS with the same Papamo account and retry.");
   if(sender.tab || sender.id!==api.runtime.id || !code || code.expires<=Date.now())return false;
-  if(msg?.type==="email:read")reply({offer:code.id,expires:code.expires});
+  // The worker keeps the code to itself; pages get only the offer until it is clicked.
+  if(msg?.type==="email:read")reply({offer:code.id,expires:code.expires,code:code.value});
   if(msg?.type==="email:redeem" && msg.offer===code.id){reply({code:code.value,expires:code.expires});code=undefined;}
   return false;
 });

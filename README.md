@@ -16,6 +16,12 @@ For an existing unpacked Chrome install, replace the files **in the original ins
 
 Open the popup and connect to local pSMS, sign in to a hosted Papamo inbox, or enter a self-hosted pSMS API address, browser token and recovery key. A recent code appears beneath a verification field on an enabled HTTPS site. Click to fill. Site-tagged SMS is matched to the exact hostname; untagged candidates show the sender supplied in the message.
 
+Authenticator suggestions list the entry you last used on that site first, then entries linked to the site, then the rest by recent use. Only linked entries are offered on a page. Usage is kept per account in local extension storage (`totpUsage:<subject>`, at most 200 sites and 20 entries each) and is not synced.
+
+### Desktop app (optional)
+
+When the pAutofill desktop app runs on the same computer, Settings shows **Connect desktop app**. Choose it and click Allow in the app. The extension then talks to the app at `http://127.0.0.1:47835` with a bridge token kept in local extension storage: it shares its Papamo sign-in and pSMS pairing with the app, takes them back from the app after a browser restart instead of asking for the recovery kit (never replacing a sign-in of a different account), keeps export-enabled authenticators in step both ways with the vault's three-way merge, and offers email codes the app receives without the setup tab open. **Disconnect desktop app** forgets the token. Without the app, nothing changes. `bun tests/mock-bridge.ts` runs a stand-in for the app's listener for trying this by hand.
+
 The extension's historical commits were extracted from keenplify/psms through source revision b0700da10f7ee46e9d65d46f2205c61353db1b97. Make new extension changes here. The existing pSMS release checkout still packages its historical snapshot. Keep distributing existing release assets until this repository has a published replacement.
 
 ## Receiver setup

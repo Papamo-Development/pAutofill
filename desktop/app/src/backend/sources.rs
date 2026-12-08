@@ -1,0 +1,659 @@
+//! The network loops: SMS codes from pSMS, email codes from the receiver, the authenticator
+//! vault, and a timer that drops expired codes and requests.
+
+use std::{sync::Arc, time::Duration};
+
+use futures_util::StreamExt as _;
+use pautofill_core::{
+    email::{self, EmailError, EventKind},
+    otp,
+    session::{Account, Pair},
+    sms::{self, SmsError, SmsEvent},
+    totp,
+    vault::{self, VaultError, VaultKey},
+};
+use tokio::sync::watch;
+
+use super::{CodeSource, EmailState, Event, Item, Shared, hex, now_ms, state::HeldCode};
+
+const MIN_BACKOFF: Duration = Duration::from_secs(1);
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+/// Why a loop stopped.
+enum Failure {
+    /// Retry after a back-off; the message is shown meanwhile.
+    Retry(String),
+    /// Do not retry until the login changes.
+    Stop(String),
+}
+
+pub(super) fn start(shared: &Arc<Shared>) {
+    shared.handle.spawn(prune_loop(shared.clone()));
+    if !shared.config.sources {
+        return;
+    }
+    shared.handle.spawn(sms_loop(shared.clone()));
+    shared.handle.spawn(email_loop(shared.clone()));
+    shared.handle.spawn(vault_loop(shared.clone()));
+}
+
+async fn prune_loop(shared: Arc<Shared>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        tick.tick().await;
+        let lifetime = shared.config.ask_lifetime;
+        if shared.with(|s| s.prune(now_ms(), lifetime)) {
+            shared.changed();
+        }
+    }
+}
+
+/// Runs `run` whenever `current` gives something, restarting when `changes` fires and backing
+/// off after failures.
+async fn supervise<T, F, Fut>(
+    shared: Arc<Shared>,
+    mut changes: watch::Receiver<u64>,
+    current: impl Fn(&Shared) -> Option<T>,
+    run: F,
+    report: impl Fn(&Shared, Option<String>),
+) where
+    F: Fn(Arc<Shared>, T) -> Fut,
+    Fut: Future<Output = Result<(), Failure>>,
+{
+    let mut backoff = MIN_BACKOFF;
+    loop {
+        changes.borrow_and_update();
+        let Some(value) = current(&shared) else {
+            if changes.changed().await.is_err() {
+                return;
+            }
+            backoff = MIN_BACKOFF;
+            continue;
+        };
+        let outcome = tokio::select! {
+            outcome = run(shared.clone(), value) => outcome,
+            update = changes.changed() => {
+                if update.is_err() {
+                    return;
+                }
+                backoff = MIN_BACKOFF;
+                continue;
+            }
+        };
+        let wait = match outcome {
+            Ok(()) => {
+                backoff = MIN_BACKOFF;
+                MIN_BACKOFF
+            }
+            Err(Failure::Stop(message)) => {
+                report(&shared, Some(message));
+                if changes.changed().await.is_err() {
+                    return;
+                }
+                backoff = MIN_BACKOFF;
+                continue;
+            }
+            Err(Failure::Retry(message)) => {
+                report(&shared, Some(message));
+                let wait = backoff;
+                backoff = (backoff * 2).min(MAX_BACKOFF);
+                wait
+            }
+        };
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {}
+            update = changes.changed() => {
+                if update.is_err() {
+                    return;
+                }
+                backoff = MIN_BACKOFF;
+            }
+        }
+    }
+}
+
+// ---- SMS ----
+
+async fn sms_loop(shared: Arc<Shared>) {
+    let changes = shared.sms_watch.subscribe();
+    supervise(
+        shared,
+        changes,
+        |s| s.with(|s| s.login.pair.clone()),
+        run_sms,
+        |s, error| {
+            s.with(|s| s.sms_live = false);
+            s.set_error(|e| &mut e.sms, error);
+        },
+    )
+    .await;
+}
+
+fn sms_failure(error: SmsError) -> Failure {
+    match error {
+        SmsError::Status(401 | 403) => {
+            Failure::Stop("pSMS no longer accepts this sign-in. Sign in again.".to_owned())
+        }
+        SmsError::Status(402) => {
+            Failure::Stop("One-time codes are not included in your pSMS plan.".to_owned())
+        }
+        other => Failure::Retry(format!("{}.", capitalized(&other.to_string()))),
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+async fn run_sms(shared: Arc<Shared>, pair: Pair) -> Result<(), Failure> {
+    fetch_recent(&shared, &pair).await?;
+    let events = sms::events(&shared.client, &pair.server, &pair.token)
+        .await
+        .map_err(sms_failure)?;
+    let mut events = std::pin::pin!(events);
+    while let Some(event) = events.next().await {
+        match event.map_err(sms_failure)? {
+            SmsEvent::Ready => {
+                shared.with(|s| s.sms_live = true);
+                shared.set_error(|e| &mut e.sms, None);
+                fetch_recent(&shared, &pair).await?;
+            }
+            SmsEvent::Arrival => fetch_recent(&shared, &pair).await?,
+        }
+    }
+    shared.with(|s| s.sms_live = false);
+    Ok(())
+}
+
+async fn fetch_recent(shared: &Arc<Shared>, pair: &Pair) -> Result<(), Failure> {
+    let rows = sms::recent(&shared.client, &pair.server, &pair.token)
+        .await
+        .map_err(sms_failure)?;
+    let now = now_ms();
+    #[allow(clippy::cast_precision_loss)]
+    let now_f = now as f64;
+    let (mut opened, mut locked) = (0usize, 0usize);
+    let mut found = Vec::new();
+    for row in &rows {
+        let Some(received) = row.archived_at else {
+            continue;
+        };
+        let Ok(message) = sms::open(&pair.key, &row.body_b64) else {
+            locked += 1;
+            continue;
+        };
+        opened += 1;
+        // The desktop has no page host, so only untagged codes are offered: a site-tagged
+        // (`@host #code`) message is meant for that site alone, as in the extension.
+        if let Some(suggestion) =
+            otp::extract_suggestion(&message, "", received, now_f, true, otp::DEFAULT_MAX_AGE_MS)
+        {
+            #[allow(clippy::cast_possible_truncation)]
+            let expires = suggestion.expires_ms as i64;
+            #[allow(clippy::cast_possible_truncation)]
+            let received_ms = (received * 1000.0) as i64;
+            let id = hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(
+                row.body_b64.as_bytes(),
+            ))[..8]);
+            found.push(HeldCode {
+                id,
+                name: suggestion.sender,
+                code: suggestion.code,
+                received: received_ms,
+                expires,
+            });
+        }
+    }
+    let (fresh, wrong_key, verified) = shared.with(|s| {
+        if s.login.pair.as_ref().map(|p| &p.key) != Some(&pair.key) {
+            return (0, false, false);
+        }
+        let mut fresh = 0;
+        for code in found {
+            if code.expires > now && !s.sms_codes.iter().any(|c| c.id == code.id) {
+                s.sms_codes.push(code);
+                fresh += 1;
+            }
+        }
+        let wrong_key = opened == 0 && locked > 0;
+        let verified = opened > 0 && s.login.unverified_key;
+        if verified {
+            s.login.unverified_key = false;
+        }
+        (fresh, wrong_key && s.login.unverified_key, verified)
+    });
+    if verified {
+        shared.save(&[Item::Login]);
+    }
+    if wrong_key {
+        forget_wrong_key(shared, &pair.key);
+        return Err(Failure::Stop(WRONG_KEY.to_owned()));
+    }
+    if fresh > 0 {
+        shared.emit(&Event::Code {
+            source: CodeSource::Sms,
+        });
+        shared.changed();
+    }
+    Ok(())
+}
+
+const WRONG_KEY: &str =
+    "These recovery words do not open this account's messages. Use the account's own recovery kit.";
+
+/// Drops a key that was just entered and turned out not to open anything.
+fn forget_wrong_key(shared: &Shared, key: &str) {
+    shared.change_login(|s| {
+        if s.login.unverified_key && s.login.pair.as_ref().is_some_and(|p| p.key == key) {
+            s.login.pair = None;
+            s.login.unverified_key = false;
+        }
+    });
+    shared.set_error(|e| &mut e.sms, Some(WRONG_KEY.to_owned()));
+}
+
+// ---- Email ----
+
+async fn email_loop(shared: Arc<Shared>) {
+    let changes = shared.email_watch.subscribe();
+    supervise(
+        shared,
+        changes,
+        |s| {
+            s.with(|s| {
+                let account = s.login.account(now_ms())?.clone();
+                Some((account, s.login.autofill_server().to_owned()))
+            })
+        },
+        |shared, (account, server)| run_email(shared, account, server),
+        |s, error| {
+            s.with(|s| s.email = EmailState::Connecting);
+            s.set_error(|e| &mut e.email, error);
+        },
+    )
+    .await;
+}
+
+fn email_failure(error: EmailError) -> Failure {
+    match error {
+        EmailError::Status(401 | 403) => {
+            Failure::Stop("The receiver no longer accepts this sign-in. Sign in again.".to_owned())
+        }
+        other => Failure::Retry(format!("{other}.")),
+    }
+}
+
+async fn run_email(shared: Arc<Shared>, account: Account, server: String) -> Result<(), Failure> {
+    shared.with(|s| s.email = EmailState::Connecting);
+    shared.changed();
+    let known = shared.with(|s| {
+        s.email_address
+            .as_ref()
+            .filter(|(subject, _)| *subject == account.subject)
+            .map(|(_, address)| address.clone())
+    });
+    let address = if let Some(address) = known {
+        address
+    } else {
+        let address = email::create_alias(&shared.client, &server, &account.token)
+            .await
+            .map_err(email_failure)?;
+        shared.with(|s| s.email_address = Some((account.subject.clone(), address.clone())));
+        address
+    };
+    // RSA key generation takes a moment; keep it off the async workers.
+    let keypair = tokio::task::spawn_blocking(email::Keypair::generate)
+        .await
+        .map_err(|_| Failure::Retry("Could not create the listener key.".to_owned()))?
+        .map_err(email_failure)?;
+    let stream = email::listen(&shared.client, &server, &account.token, &keypair, false)
+        .await
+        .map_err(email_failure)?;
+    shared.with(|s| s.email = EmailState::Listening { address });
+    shared.set_error(|e| &mut e.email, None);
+    shared.changed();
+    let mut stream = std::pin::pin!(stream);
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(event) => {
+                if event.kind == EventKind::Otp
+                    && event.is_well_formed()
+                    && let Some(ttl) = event.ttl_ms(now_ms())
+                {
+                    shared.receive_email(event.value.clone(), now_ms() + ttl, event.sender.clone());
+                }
+            }
+            // A line that does not open is skipped, as in the extension.
+            Err(EmailError::Locked | EmailError::Malformed) => {}
+            Err(other) => return Err(email_failure(other)),
+        }
+    }
+    Ok(())
+}
+
+// ---- Vault ----
+
+async fn vault_loop(shared: Arc<Shared>) {
+    loop {
+        sync_vault(&shared).await;
+        tokio::select! {
+            () = shared.vault_now.notified() => {}
+            () = tokio::time::sleep(shared.config.vault_interval) => {}
+        }
+    }
+}
+
+/// Two-way sync with the cloud vault, with the extension's three-way merge and a baseline per
+/// account. Runs only when the account and a personal-kit pairing for it are both present.
+pub(super) async fn sync_vault(shared: &Arc<Shared>) {
+    let now = now_ms();
+    let Some((account, pair, server)) = shared.with(|s| {
+        let account = s.login.account(now)?.clone();
+        let pair = s.login.pair.clone()?;
+        pair.unlocks_vault_for(&account)
+            .then(|| (account, pair, s.login.autofill_server().to_owned()))
+    }) else {
+        return;
+    };
+    let result = sync_once(shared, &account, &pair, &server).await;
+    match result {
+        Ok(()) => {
+            shared.with(|s| s.vault_synced = Some(now_ms()));
+            shared.set_error(|e| &mut e.vault, None);
+            shared.changed();
+        }
+        Err(VaultError::Locked) => {
+            let unverified = shared.with(|s| s.login.unverified_key);
+            if unverified {
+                forget_wrong_key(shared, &pair.key);
+            }
+            shared.set_error(|e| &mut e.vault, Some(VaultError::Locked.to_string()));
+        }
+        Err(VaultError::OverLimit) => {
+            let limit = totp::item_limit(account.plus);
+            shared.set_error(
+                |e| &mut e.vault,
+                Some(totp::limit_message(limit).to_owned()),
+            );
+        }
+        Err(other) => shared.set_error(|e| &mut e.vault, Some(other.to_string())),
+    }
+}
+
+async fn sync_once(
+    shared: &Arc<Shared>,
+    account: &Account,
+    pair: &Pair,
+    server: &str,
+) -> Result<(), VaultError> {
+    let key = VaultKey::derive(&pair.key, &account.subject);
+    for _ in 0..3 {
+        let snapshot = vault::get(&shared.client, server, &account.token).await?;
+        let remote = vault::remote_rows(&key, &snapshot)?;
+        let (local, base) = shared.with(|s| {
+            (
+                s.rows.clone(),
+                s.meta
+                    .vault_base
+                    .get(&account.subject)
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        });
+        let merged = vault::merge(&base, &local, &remote);
+        if merged.len() > snapshot.limit {
+            return Err(VaultError::OverLimit);
+        }
+        if snapshot.revision == 0 || merged != remote {
+            let items = merged
+                .iter()
+                .map(|row| vault::seal_item(&key, row))
+                .collect::<Result<Vec<_>, _>>()?;
+            match vault::put(
+                &shared.client,
+                server,
+                &account.token,
+                snapshot.revision,
+                &items,
+            )
+            .await
+            {
+                Err(VaultError::Conflict) => continue,
+                other => other?,
+            }
+        }
+        settle(shared, account, pair, &local, merged);
+        return Ok(());
+    }
+    Err(VaultError::Conflict)
+}
+
+/// Stores the merged rows and the new baseline, unless the rows or the login changed while the
+/// sync ran; then the next sync merges again.
+fn settle(
+    shared: &Arc<Shared>,
+    account: &Account,
+    pair: &Pair,
+    local: &[vault::Row],
+    merged: Vec<vault::Row>,
+) {
+    let hashes = vault::hashes(&merged);
+    let mut rows_changed = false;
+    let applied = shared.change_rows(|s| {
+        let same_login = s.login.account.as_ref() == Some(account)
+            && s.login.pair.as_ref().map(|p| &p.key) == Some(&pair.key);
+        if !same_login || s.rows != local {
+            return Err(());
+        }
+        rows_changed = s.rows != merged;
+        s.rows = merged;
+        s.meta.vault_base.insert(account.subject.clone(), hashes);
+        s.login.unverified_key = false;
+        Ok(())
+    });
+    match applied {
+        // change_rows saved everything when the rows changed; save the baseline otherwise.
+        Ok(()) if !rows_changed => shared.save(&[Item::Meta, Item::Login]),
+        Ok(()) => shared.save(&[Item::Login]),
+        Err(()) => shared.vault_now.notify_one(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::backend;
+    use super::*;
+    use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+    use pautofill_core::session::HOSTED_SMS_SERVER;
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+
+    const KEY: &str = "0123456789abcdefghijklmnopqrstuv";
+
+    async fn serve(router: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        url
+    }
+
+    fn account() -> Account {
+        Account {
+            token: "a".repeat(64),
+            expires: now_ms() + 3_600_000,
+            plus: false,
+            username: "ana".into(),
+            subject: "42".into(),
+        }
+    }
+
+    fn pair(server: &str, key: &str) -> Pair {
+        Pair {
+            key: key.into(),
+            token: "b".repeat(64),
+            server: server.into(),
+            username: Some("ana".into()),
+            subject: Some("42".into()),
+            personal_kit: Some(true),
+        }
+    }
+
+    #[tokio::test]
+    async fn sms_codes_are_opened_held_and_verify_the_key() {
+        let key: [u8; 32] = KEY.as_bytes().try_into().unwrap();
+        #[allow(clippy::cast_precision_loss)]
+        let now_s = now_ms() as f64 / 1000.0;
+        let message = |n: u8, body: &str| {
+            let nonce = [n; 12];
+            json!({"body": sms::seal(&key, &nonce, &json!({"sender": "Bank", "body": body}).to_string()),
+                "archived_at": now_s - 10.0})
+        };
+        let rows = json!([
+            message(1, "Your verification code is 482913."),
+            message(2, "Lunch at noon?"),
+            message(3, "Your code is 1234\n\n@example.com #1234"),
+        ]);
+        let server = serve(Router::new().route(
+            "/otp/recent",
+            get(move || {
+                let rows = rows.clone();
+                async move { Json(rows) }
+            }),
+        ))
+        .await;
+
+        let (app, _) = backend(|_| {});
+        let shared = app.shared().clone();
+        let mut events = app.subscribe();
+        let good = pair(&server, KEY);
+        shared.test_change_login(|s| {
+            s.login.pair = Some(good.clone());
+            s.login.unverified_key = true;
+        });
+        fetch_recent(&shared, &good).await.ok().unwrap();
+        let codes = app.codes("x", now_ms()).sms;
+        // Only the untagged code: a site-tagged one is for its site alone.
+        assert_eq!(codes.len(), 1);
+        assert_eq!(
+            (codes[0].code.as_str(), codes[0].name.as_str()),
+            ("482913", "Bank")
+        );
+        assert!(codes[0].expires_ms > now_ms());
+        assert!(!shared.test_with(|s| s.login.unverified_key));
+        let mut saw_code = false;
+        while let Ok(event) = events.try_recv() {
+            saw_code |= event
+                == (Event::Code {
+                    source: CodeSource::Sms,
+                });
+        }
+        assert!(saw_code);
+        // The same messages again add nothing.
+        fetch_recent(&shared, &good).await.ok().unwrap();
+        assert_eq!(app.codes("x", now_ms()).sms.len(), 1);
+
+        // A key that was just entered and opens nothing is dropped again.
+        let wrong = pair(&server, &"z".repeat(32));
+        shared.test_change_login(|s| {
+            s.login.pair = Some(wrong.clone());
+            s.login.unverified_key = true;
+        });
+        assert!(matches!(
+            fetch_recent(&shared, &wrong).await,
+            Err(Failure::Stop(_))
+        ));
+        assert!(shared.test_with(|s| s.login.pair.is_none()));
+        assert!(app.snapshot().errors.sms.is_some());
+    }
+
+    #[derive(Default)]
+    struct Vault {
+        revision: u64,
+        items: Vec<String>,
+    }
+
+    #[tokio::test]
+    async fn vault_sync_both_ways() {
+        let vault = Arc::new(Mutex::new(Vault::default()));
+        let router = Router::new()
+            .route(
+                "/v1/authenticator-vault",
+                get(|State(v): State<Arc<Mutex<Vault>>>| async move {
+                    let v = v.lock().unwrap();
+                    Json(json!({"revision": v.revision, "items": v.items, "limit": 5}))
+                })
+                .put(
+                    |State(v): State<Arc<Mutex<Vault>>>, Json(body): Json<Value>| async move {
+                        let mut v = v.lock().unwrap();
+                        if body["revision"].as_u64() != Some(v.revision) {
+                            return StatusCode::CONFLICT;
+                        }
+                        v.revision += 1;
+                        v.items = serde_json::from_value(body["items"].clone()).unwrap();
+                        StatusCode::NO_CONTENT
+                    },
+                ),
+            )
+            .with_state(vault.clone());
+        let server = serve(router).await;
+
+        let (app, _) = backend(|_| {});
+        let shared = app.shared().clone();
+        shared.test_change_login(|s| {
+            s.login.account = Some(account());
+            s.login.autofill_server = Some(server.clone());
+            s.login.pair = Some(pair(HOSTED_SMS_SERVER, KEY));
+        });
+        let key = VaultKey::derive(KEY, "42");
+        let first = app.add_entry("GEZDGNBVGY3TQOJQ", Some("Local")).unwrap();
+
+        // Local to remote.
+        sync_vault(&shared).await;
+        assert_eq!(app.snapshot().errors.vault, None);
+        assert!(app.snapshot().vault_synced_ms.is_some());
+        let remote: Vec<String> = vault.lock().unwrap().items.clone();
+        assert_eq!(remote.len(), 1);
+        assert_eq!(vault::open_item(&key, &remote[0]).unwrap().id, first);
+
+        // Remote to local.
+        let added = vault::Row {
+            id: "00000000-0000-4000-8000-000000000009".into(),
+            uri: "otpauth://totp/Remote?secret=GEZDGNBVGY3TQOJQ".into(),
+            sites: vec![],
+        };
+        {
+            let mut v = vault.lock().unwrap();
+            v.items.push(vault::seal_item(&key, &added).unwrap());
+            v.revision += 1;
+        }
+        let revision = shared.test_with(|s| s.meta.revision);
+        sync_vault(&shared).await;
+        let names: Vec<String> = app
+            .snapshot()
+            .authenticators
+            .iter()
+            .map(|a| a.name.clone())
+            .collect();
+        assert_eq!(names, ["Local", "Remote"]);
+        assert!(shared.test_with(|s| s.meta.revision) > revision);
+
+        // A local removal reaches the vault.
+        assert!(app.remove_entry(&first));
+        sync_vault(&shared).await;
+        let remote: Vec<String> = vault.lock().unwrap().items.clone();
+        assert_eq!(remote.len(), 1);
+        assert_eq!(vault::open_item(&key, &remote[0]).unwrap(), added);
+
+        // Another archive key cannot open the vault.
+        shared.test_change_login(|s| s.login.pair = Some(pair(HOSTED_SMS_SERVER, &"y".repeat(32))));
+        sync_vault(&shared).await;
+        assert_eq!(
+            app.snapshot().errors.vault.as_deref(),
+            Some(VaultError::Locked.to_string().as_str())
+        );
+    }
+}

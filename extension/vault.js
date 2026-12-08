@@ -20,14 +20,19 @@ const authVault = (() => {
     const bytes=Uint8Array.from(atob(payload),c=>c.charCodeAt(0));
     const text=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},key,bytes.slice(12));
     const data=JSON.parse(new TextDecoder().decode(text));
-    if(data.version!==1 || !Array.isArray(data.entries))throw Error();
+    if(data.version!==1)throw Error();
+    return validRows(data.entries);
+  }
+  // Rows from the vault or the desktop app: unique IDs, a link, and canonical HTTPS origins.
+  function validRows(rows){
+    if(!Array.isArray(rows))throw Error();
     const ids=new Set();
-    for(const row of data.entries){
-      if(!/^[a-f0-9-]{36}$/.test(row.id) || ids.has(row.id) || typeof row.uri!=="string" ||
-         !Array.isArray(row.sites) || row.sites.some(site=>authenticator.origin(site)!==site))throw Error();
+    for(const row of rows){
+      if(!/^[a-f0-9-]{36}$/.test(row?.id) || ids.has(row.id) || typeof row.uri!=="string" ||
+         !Array.isArray(row.sites) || row.sites.some(site=>typeof site!=="string" || authenticator.origin(site)!==site))throw Error();
       ids.add(row.id);
     }
-    return data.entries;
+    return rows;
   }
   async function hash(row){
     const bytes=await crypto.subtle.digest("SHA-256",encoder.encode(JSON.stringify([row.uri,row.sites])));
@@ -54,6 +59,29 @@ const authVault = (() => {
     for(const id of Object.keys(base))if(!ours[id] && theirs[id]===base[id])result.delete(id);
     return [...result.values()];
   }
+  // The cloud vault and the desktop app bridge share these steps; each keeps its own baseline.
+  async function snapshot(owner){
+    const all=await authenticator.list(owner), portable=all.filter(e=>e.key.extractable);
+    const local=await Promise.all(portable.map(async entry=>({id:entry.id,uri:await portableTotpUri(entry),sites:entry.sites})));
+    return {all,portable,local};
+  }
+  // Unchanged rows keep their stored key; new or edited rows are imported as exportable.
+  async function restore({portable,local},merged){
+    const lookup=new Map(local.map((row,i)=>[row.id,{row,entry:portable[i]}]));
+    return Promise.all(merged.map(async row=>{
+      const cached=lookup.get(row.id);
+      const entry=cached?.row.uri===row.uri ? cached.entry : await authenticator.parse(row.uri,true);
+      return {...entry,id:row.id,sites:row.sites};
+    }));
+  }
+  // Store the merged rows and the new baseline. Returns true if the entries changed here.
+  async function settle(owner,{portable,local},merged,restored,base,baseKey=owner){
+    const nextBase=await hashes(merged);
+    const changed=JSON.stringify(local)!==JSON.stringify(merged);
+    if(JSON.stringify(base)!==JSON.stringify(nextBase) || changed)
+      await authenticator.applySync(owner,portable,restored,nextBase,baseKey);
+    return changed;
+  }
   async function synchronize(enable=false){
     return navigator.locks.request("authenticator-writes",async()=>{
       const {pair,autofillAccount:a}=await api.storage.session.get(["pair","autofillAccount"]);
@@ -65,8 +93,7 @@ const authVault = (() => {
       const request=(options={})=>fetch(endpoint,{...options,credentials:"omit",redirect:"error",cache:"no-store",
         headers:{Authorization:"Bearer "+a.token,"Content-Type":"application/json"},signal:AbortSignal.timeout(12000)});
       const key=await vaultKey(pair.key,a.subject);
-      const all=await authenticator.list(a.subject), portable=all.filter(e=>e.key.extractable);
-      const local=await Promise.all(portable.map(async entry=>({id:entry.id,uri:await portableTotpUri(entry),sites:entry.sites})));
+      const current=await snapshot(a.subject), {all,portable}=current;
       const base=await authenticator.baseline(a.subject);
       for(let attempt=0;attempt<3;attempt++){
         const response=await request();
@@ -89,16 +116,11 @@ const authVault = (() => {
           }
           catch {return "Could not unlock the backup. Reconnect with the original pSMS recovery kit.";}
         }
-        const merged=await merge(local,remote,base);
+        const merged=await merge(current.local,remote,base);
         if(merged.length+all.length-portable.length>limit)return authenticator.limitMessage(limit);
-        const lookup=new Map(local.map((row,i)=>[row.id,{row,entry:portable[i]}]));
-        const restored=await Promise.all(merged.map(async row=>{
-          const cached=lookup.get(row.id);
-          const entry=cached?.row.uri===row.uri ? cached.entry : await authenticator.parse(row.uri,true);
-          return {...entry,id:row.id,sites:row.sites};
-        }));
-        const current=await api.storage.session.get(["pair","autofillAccount"]);
-        if(current.autofillAccount?.token!==a.token || current.pair?.key!==pair.key || current.pair?.subject!==a.subject)return "Account changed. Try again.";
+        const restored=await restore(current,merged);
+        const latest=await api.storage.session.get(["pair","autofillAccount"]);
+        if(latest.autofillAccount?.token!==a.token || latest.pair?.key!==pair.key || latest.pair?.subject!==a.subject)return "Account changed. Try again.";
         if(!revision || JSON.stringify(merged)!==JSON.stringify(remote)){
           const encrypted=await Promise.all(merged.map(row=>seal(key,[row])));
           const put=await request({method:"PUT",body:JSON.stringify({revision,items:encrypted})});
@@ -107,14 +129,12 @@ const authVault = (() => {
           if(put.status===409)continue;
           if(!put.ok)throw Error();
         }
-        const nextBase=await hashes(merged);
-        if(JSON.stringify(base)!==JSON.stringify(nextBase) || JSON.stringify(local)!==JSON.stringify(merged))
-          await authenticator.applySync(a.subject,portable,restored,nextBase);
+        await settle(a.subject,current,merged,restored,base);
         if(enable)await api.storage.local.set({[pref]:true});
         return "Synced "+merged.length+" authenticator(s)."+(all.length>portable.length?" "+(all.length-portable.length)+" local-only.":"");
       }
       return "Another device is updating the vault. Try again.";
     });
   }
-  return {synchronize,vaultKey,seal,unseal,merge,hashes};
+  return {synchronize,vaultKey,seal,unseal,merge,hashes,validRows,snapshot,restore,settle};
 })();

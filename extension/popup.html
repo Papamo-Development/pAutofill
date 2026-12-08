@@ -52,6 +52,7 @@
           <button id="pause-sync" type="button" class="quiet" hidden>Pause sync on this device</button>
           <p role="status" id="vault-status"></p></li>
         <li><button class="choice" id="export-auth" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#download"></use></svg>Export authenticators</button></li>
+        <li id="desktop-app" hidden><button class="choice" id="bridge"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#settings"></use></svg><span><span id="bridge-label">Connect desktop app</span><small id="bridge-state"></small></span></button></li>
         <li id="signed-in" hidden><a class="choice" href="https://www.papamo.dev/sms/inbox" target="_blank" rel="noreferrer"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#message-square"></use></svg><span>Text messages<small id="who"></small></span></a></li>
         <li id="site" hidden><button id="enable" class="choice">Turn on for this site</button></li>
         <li><button id="lock" class="choice" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#logout"></use></svg>Disconnect pSMS</button></li>
@@ -80,6 +81,6 @@
     <button role="tab" id="tab-auth" aria-controls="auth-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#shield-check"></use></svg>Authenticator</button>
     <button role="tab" id="tab-settings" aria-controls="settings-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#settings"></use></svg>Settings</button>
   </nav>
-  <script src="recent.js"></script><script src="match.js"></script><script src="jsQR.js"></script><script src="totp.js"></script><script src="fflate.js"></script><script src="import-totp.js"></script><script src="actions.js"></script><script src="popup.js"></script>
+  <script src="recent.js"></script><script src="match.js"></script><script src="jsQR.js"></script><script src="totp.js"></script><script src="usage.js"></script><script src="fflate.js"></script><script src="import-totp.js"></script><script src="actions.js"></script><script src="popup.js"></script>
 </body>
 </html>
