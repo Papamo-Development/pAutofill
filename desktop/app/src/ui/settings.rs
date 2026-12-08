@@ -209,6 +209,31 @@ impl Settings {
             Err(why) => self.say("recovery", why, cx),
         }
     }
+    /// Asks for the recovery kit PDF and unlocks with it.
+    fn unlock_with_kit(cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Unlock".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let Some(backend) = service(cx) else { return };
+                match backend.unlock_with_kit(&path) {
+                    Ok(()) => this.say("recovery", "Unlocked.", cx),
+                    Err(why) => this.say("recovery", why, cx),
+                }
+            });
+        })
+        .detach();
+    }
     fn connect_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(backend) = service(cx) else { return };
         let read = |field: &Entity<InputState>| field.read(cx).value();
@@ -539,13 +564,21 @@ impl Render for Settings {
                         page.child(
                             Self::section("Recovery", cx)
                                 .child(Self::note(
-                                    "Enter your 12 recovery words to unlock text message codes \
-                                     on this computer.",
+                                    "Choose your recovery kit PDF, or enter its 12 recovery words, \
+                                     to unlock text message codes on this computer.",
                                     cx,
+                                ))
+                                .child(div().h_flex().child(
+                                    Button::new("kit")
+                                        .primary()
+                                        .label("Choose recovery kit PDF…")
+                                        .on_click(cx.listener(|_, _, _, cx| {
+                                            Self::unlock_with_kit(cx);
+                                        })),
                                 ))
                                 .child(Input::new(&self.words))
                                 .child(div().h_flex().child(
-                                    Button::new("unlock").primary().label("Unlock").on_click(
+                                    Button::new("unlock").label("Unlock with words").on_click(
                                         cx.listener(|this, _, window, cx| this.unlock(window, cx)),
                                     ),
                                 ))
