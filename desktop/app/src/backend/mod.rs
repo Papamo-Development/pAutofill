@@ -309,7 +309,8 @@ pub(crate) struct Shared {
     email_watch: watch::Sender<u64>,
     /// Wakes the vault loop.
     vault_now: Notify,
-    sign_in: Mutex<Option<JoinHandle<()>>>,
+    /// The sign-in waiting for the browser, and the login link it opened.
+    sign_in: Mutex<Option<(JoinHandle<()>, String)>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -868,6 +869,19 @@ impl Backend {
     /// for up to five minutes. Progress shows in [`Snapshot::signing_in`] and
     /// [`Errors::sign_in`]. Starting again cancels the previous attempt.
     pub fn sign_in(&self) -> Result<(), String> {
+        // Asked again while one is waiting: show the same login page again rather than start a
+        // second one, so whichever tab is finished, the app is listening for it.
+        let waiting = lock(&self.shared.sign_in)
+            .as_ref()
+            .filter(|(task, _)| !task.is_finished())
+            .map(|(_, url)| url.clone());
+        if let Some(url) = waiting {
+            return if (self.shared.config.open_url)(&url) {
+                Ok(())
+            } else {
+                Err(login::LoginError::Browser.to_string())
+            };
+        }
         let attempt =
             login::Attempt::begin(&self.shared.config.login_page).map_err(|e| e.to_string())?;
         if !(self.shared.config.open_url)(attempt.url()) {
@@ -878,6 +892,7 @@ impl Backend {
             s.errors.sign_in = None;
         });
         let shared = self.shared.clone();
+        let url = attempt.url().to_owned();
         let task = self.shared.handle.spawn(async move {
             let result = attempt.receive().await;
             match result {
@@ -887,7 +902,7 @@ impl Backend {
             shared.with(|s| s.signing_in = false);
             shared.changed();
         });
-        if let Some(previous) = lock(&self.shared.sign_in).replace(task) {
+        if let Some((previous, _)) = lock(&self.shared.sign_in).replace((task, url)) {
             previous.abort();
         }
         self.shared.changed();
@@ -896,7 +911,7 @@ impl Backend {
 
     /// Stops waiting for a sign-in.
     pub fn cancel_sign_in(&self) {
-        if let Some(task) = lock(&self.shared.sign_in).take() {
+        if let Some((task, _)) = lock(&self.shared.sign_in).take() {
             task.abort();
         }
         self.shared.with(|s| s.signing_in = false);
@@ -1352,6 +1367,36 @@ mod tests {
         assert!(app.snapshot().signing_in);
         app.cancel_sign_in();
         assert!(!app.snapshot().signing_in);
+    }
+
+    #[test]
+    fn asking_again_reopens_the_same_sign_in_and_cancel_closes_its_port() {
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let seen = opened.clone();
+        let (app, _) = backend(move |c| {
+            c.open_url = Arc::new(move |url| {
+                lock(&seen).push(url.to_owned());
+                true
+            });
+        });
+        app.sign_in().unwrap();
+        app.sign_in().unwrap();
+        let urls = lock(&opened).clone();
+        assert_eq!(urls.len(), 2);
+        assert_eq!(urls[0], urls[1]);
+        let port: u16 = urls[0]
+            .split("pautofill-desktop=")
+            .nth(1)
+            .and_then(|rest| rest.split('&').next())
+            .and_then(|port| port.parse().ok())
+            .unwrap();
+        app.cancel_sign_in();
+        // The listener goes with the attempt: nothing answers on its port afterwards.
+        let closed = (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
+        });
+        assert!(closed);
     }
 
     #[test]

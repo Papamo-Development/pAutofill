@@ -87,7 +87,7 @@ pub struct SmsGrant {
 pub struct Grant {
     pub version: u32,
     pub username: String,
-    /// The Papamo account id, in decimal.
+    /// The Papamo account ID, as the site gives it.
     pub subject: String,
     #[serde(default)]
     pub plus: bool,
@@ -120,20 +120,53 @@ fn https_url(value: &str) -> bool {
 }
 
 impl Grant {
-    /// Checks the shape the app relies on: version 1, a decimal subject, a username, two
+    /// Checks the shape the app relies on: version 1, an account ID, a username, two
     /// 64-character lowercase hex tokens on HTTPS servers and an unexpired receiver session.
     pub fn validate(&self, now_ms: i64) -> Result<(), LoginError> {
-        let ok = self.version == 1
-            && !self.subject.is_empty()
-            && self.subject.bytes().all(|b| b.is_ascii_digit())
-            && !self.username.is_empty()
-            && super::is_lower_hex(&self.autofill.token, 64)
-            && super::is_lower_hex(&self.sms.token, 64)
-            && https_url(&self.autofill.server)
-            && https_url(&self.sms.server)
-            && self.autofill.expires > now_ms
-            && self.sms.expires.is_none_or(|t| t > now_ms);
-        if ok { Ok(()) } else { Err(LoginError::Grant) }
+        self.problem(now_ms)
+            .map_or(Ok(()), |_| Err(LoginError::Grant))
+    }
+
+    /// Which check a sign-in fails, in words for the browser tab; `None` when it passes. Names
+    /// the field only, never its value.
+    pub fn problem(&self, now_ms: i64) -> Option<&'static str> {
+        let checks = [
+            (self.version == 1, "its version"),
+            (
+                // Any non-empty ID, as the extension and the receiver take it: Papamo account
+                // IDs are not all numbers.
+                !self.subject.is_empty()
+                    && self.subject.len() <= 256
+                    && !self.subject.chars().any(char::is_control),
+                "the account number",
+            ),
+            (!self.username.is_empty(), "the account name"),
+            (
+                super::is_lower_hex(&self.autofill.token, 64),
+                "the pAutofill session",
+            ),
+            (super::is_lower_hex(&self.sms.token, 64), "the pSMS session"),
+            (https_url(&self.autofill.server), "the pAutofill server"),
+            (https_url(&self.sms.server), "the pSMS server"),
+            (
+                self.autofill.expires > now_ms,
+                "the pAutofill session's expiry",
+            ),
+            (
+                self.sms.expires.is_none_or(|t| t > now_ms),
+                "the pSMS session's expiry",
+            ),
+        ];
+        checks.into_iter().find(|(ok, _)| !ok).map(|(_, what)| what)
+    }
+}
+
+/// Aborts a task when dropped.
+struct Stop(tokio::task::AbortHandle);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -214,25 +247,42 @@ impl Attempt {
                 move |headers: HeaderMap, Query(params): Query<HashMap<String, String>>| {
                     let valid_host =
                         headers.get(header::HOST).and_then(|v| v.to_str().ok()) == Some(&host);
-                    let grant = (valid_host && params.get("state") == Some(&state))
-                        .then(|| params.get("envelope"))
-                        .flatten()
-                        .filter(|v| v.len() < 8192)
-                        .and_then(|v| B64.decode(v).ok())
-                        .and_then(|envelope| open_envelope(&secret, &state, &envelope).ok())
-                        .filter(|grant| grant.validate(super::now_ms()).is_ok());
-                    let sent = grant.is_some_and(|grant| tx.try_send(grant).is_ok());
+                    let outcome = if !valid_host || params.get("state") != Some(&state) {
+                        Err("This sign-in link belongs to an earlier attempt. Finish in the newest \
+                             tab pAutofill opened, or start again in pAutofill."
+                            .to_owned())
+                    } else {
+                        params
+                            .get("envelope")
+                            .filter(|v| v.len() < 8192)
+                            .and_then(|v| B64.decode(v).ok())
+                            .and_then(|envelope| open_envelope(&secret, &state, &envelope).ok())
+                            .ok_or_else(|| {
+                                "pAutofill could not open this sign-in. Start again in pAutofill."
+                                    .to_owned()
+                            })
+                            .and_then(|grant| match grant.problem(super::now_ms()) {
+                                None => Ok(grant),
+                                Some(what) => Err(format!(
+                                    "pAutofill could not use this sign-in: {what} is not as \
+                                     expected. Start again in pAutofill, and if it happens \
+                                     again, tell Papamo support."
+                                )),
+                            })
+                    };
+                    let outcome = outcome.and_then(|grant| {
+                        tx.try_send(grant).map_err(|_| {
+                            "This sign-in was already used. You can close this tab.".to_owned()
+                        })
+                    });
                     async move {
-                        let (status, text) = if sent {
-                            (
+                        let (status, text) = match outcome {
+                            Ok(()) => (
                                 StatusCode::OK,
-                                "You are signed in to pAutofill. You can close this tab.",
-                            )
-                        } else {
-                            (
-                                StatusCode::BAD_REQUEST,
-                                "This sign-in link is not valid. Start again in pAutofill.",
-                            )
+                                "You are signed in to pAutofill. You can close this tab."
+                                    .to_owned(),
+                            ),
+                            Err(why) => (StatusCode::BAD_REQUEST, why),
                         };
                         (
                             status,
@@ -254,6 +304,9 @@ impl Attempt {
                 })
                 .await
         });
+        // Stops the listener however this ends, including when the wait is cancelled, so an
+        // abandoned sign-in leaves nothing answering on its port.
+        let _guard = Stop(server.abort_handle());
         let grant = tokio::time::timeout(WAIT, rx.recv()).await.ok().flatten();
         let _ = stop.send(());
         let _ = tokio::time::timeout(Duration::from_secs(1), server).await;
@@ -388,8 +441,15 @@ mod tests {
         grant.sms.expires = None;
         grant.validate(0).unwrap();
         assert!(grant.validate(4_102_444_800_000).is_err());
+        // Papamo account IDs need not be numbers.
+        for id in ["abc", "google:1234", "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"] {
+            let mut g = grant.clone();
+            g.subject = id.into();
+            g.validate(0).unwrap();
+        }
         for broken in [
-            |g: &mut Grant| g.subject = "abc".into(),
+            |g: &mut Grant| g.subject.clear(),
+            |g: &mut Grant| g.subject = "a\nb".into(),
             |g: &mut Grant| g.version = 2,
             |g: &mut Grant| g.autofill.token = "A".repeat(64),
             |g: &mut Grant| g.sms.server = "http://na.sms.papamo.dev".into(),
