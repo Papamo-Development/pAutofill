@@ -504,6 +504,63 @@ pub fn accent() -> u32 {
     }
 }
 
+/// Where Windows keeps what opens at sign-in, under the current user. The installer's "Start
+/// pAutofill when I sign in" writes the same value.
+const RUN_KEY: windows::core::PCWSTR =
+    windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_VALUE: windows::core::PCWSTR = windows::core::w!("pAutofill");
+
+/// Whether pAutofill opens at sign-in.
+pub fn opens_at_login() -> Option<bool> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    // SAFETY: only asks whether the value exists; no buffer is passed.
+    let found = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_VALUE,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            None,
+        )
+    };
+    Some(found.is_ok())
+}
+
+/// Opens pAutofill at sign-in, in the background, or stops doing so.
+pub fn set_open_at_login(on: bool) -> Result<(), String> {
+    use windows::Win32::{
+        Foundation::ERROR_FILE_NOT_FOUND,
+        System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW},
+    };
+    let done = if on {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let command = format!("\"{}\" --background", exe.display());
+        let wide: Vec<u16> = command.encode_utf16().chain([0]).collect();
+        let bytes = u32::try_from(wide.len() * 2).map_err(|e| e.to_string())?;
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string of `bytes` bytes, alive for the call.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                RUN_KEY,
+                RUN_VALUE,
+                REG_SZ.0,
+                Some(wide.as_ptr().cast()),
+                bytes,
+            )
+        }
+    } else {
+        // SAFETY: deletes one named value under the current user's Run key.
+        let done = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE) };
+        if done == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
+        done
+    };
+    done.ok().map_err(|e| e.message())
+}
+
 /// Whether this copy was put in place by the installer, which an update runs again. The
 /// portable zip is left for the person to replace.
 pub fn can_replace_self() -> bool {

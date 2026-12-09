@@ -4,6 +4,8 @@ use core_graphics::{
 };
 use std::time::Duration;
 
+pub mod tray;
+
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
     fn AXIsProcessTrustedWithOptions(options: *const std::ffi::c_void) -> bool;
@@ -383,6 +385,54 @@ fn own_bundle() -> Option<std::path::PathBuf> {
     std::fs::create_dir(&probe).ok()?;
     let _ = std::fs::remove_dir(&probe);
     Some(app)
+}
+
+// SMAppService, which opens apps at login and lists them in System Settings › Login Items.
+#[link(name = "ServiceManagement", kind = "framework")]
+unsafe extern "C" {}
+
+/// This app's entry in the login items, on macOS 13 and later, for an app in a bundle.
+fn login_service() -> Option<objc2::rc::Retained<objc2::runtime::AnyObject>> {
+    use objc2::{msg_send, runtime::AnyClass};
+    std::env::current_exe()
+        .ok()?
+        .ancestors()
+        .any(|folder| folder.extension().is_some_and(|ext| ext == "app"))
+        .then_some(())?;
+    let class = AnyClass::get(c"SMAppService")?;
+    // SAFETY: `mainAppService` is a class property returning the shared service object.
+    unsafe { msg_send![class, mainAppService] }
+}
+
+/// Whether pAutofill opens at login, as System Settings has it; `None` where that cannot be
+/// set from here.
+pub fn opens_at_login() -> Option<bool> {
+    use objc2::msg_send;
+    let service = login_service()?;
+    // SAFETY: `status` is an NSInteger property. 1 is enabled, 2 waiting for approval in
+    // System Settings, which still counts as on.
+    let status: isize = unsafe { msg_send![&*service, status] };
+    Some(matches!(status, 1 | 2))
+}
+
+/// Adds pAutofill to the login items, or takes it out.
+pub fn set_open_at_login(on: bool) -> Result<(), String> {
+    use objc2::{msg_send, runtime::AnyObject};
+    let service = login_service().ok_or("Open at login needs macOS 13 or later.")?;
+    let mut error: *mut AnyObject = std::ptr::null_mut();
+    // SAFETY: both selectors take an `NSError **` and return a BOOL.
+    let done: bool = unsafe {
+        if on {
+            msg_send![&*service, registerAndReturnError: &mut error]
+        } else {
+            msg_send![&*service, unregisterAndReturnError: &mut error]
+        }
+    };
+    if done || (!on && opens_at_login() == Some(false)) {
+        Ok(())
+    } else {
+        Err("macOS did not allow it. Check System Settings › General › Login Items.".into())
+    }
 }
 
 /// Whether this copy can install an update over itself.

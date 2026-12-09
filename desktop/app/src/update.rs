@@ -1,23 +1,26 @@
-//! Keeps pAutofill up to date. Shortly after it starts and every six hours after, it asks
-//! GitHub for a newer desktop release, downloads this system's file, checks it against the
-//! release's checksums, and installs it once no pAutofill window is open, so an update never
-//! closes the picker or Settings under someone. "Check now" in Settings installs right away.
+//! Keeps pAutofill up to date. Shortly after it starts, every six hours after, and whenever
+//! the version in Settings is clicked, it asks GitHub for a newer desktop release. A newer one
+//! is downloaded and checked against the release's checksums, then waits: "Restart now" in
+//! Settings installs it at once, and otherwise it is installed the next time pAutofill starts.
 //!
 //! Where pAutofill cannot replace itself (run from a disk image, a folder it may not write to,
 //! or the Windows zip), it says a version is ready and links to its release instead.
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    fmt::Write as _,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui_kit::{App, AsyncApp, Global};
 use pautofill_core::update::{self as releases, System, Update, Version};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
 /// This build's version.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-/// How often a waiting update looks again for a moment with no window open, or for "Restart
-/// to update".
-const WAIT_FOR_IDLE: Duration = Duration::from_secs(2);
 
 const SYSTEM: Option<System> = if cfg!(target_os = "macos") {
     Some(System::Mac)
@@ -35,8 +38,8 @@ pub enum Status {
     Checking,
     UpToDate,
     Downloading(Version),
-    /// Downloaded and checked, waiting for no window to be open.
-    Waiting(Version),
+    /// Downloaded and checked: installs on "Restart now" or the next start.
+    Ready(Version),
     Installing(Version),
     /// Newer, but this copy cannot replace itself: get it from its release page.
     Manual {
@@ -53,35 +56,105 @@ impl Status {
     /// The line Settings shows under the version.
     pub fn describe(&self) -> String {
         match self {
-            Self::Idle => "Checks for updates on its own".into(),
+            Self::Idle => "Click to check for updates.".into(),
+            Self::UpToDate => "Up to date. Click to check again.".into(),
             Self::Checking => "Checking for updates…".into(),
-            Self::UpToDate => "Up to date".into(),
             Self::Downloading(v) => format!("Downloading {v}…"),
-            Self::Waiting(v) => {
-                format!("{v} is ready. It installs once pAutofill's windows are closed.")
-            }
+            Self::Ready(v) => format!("{v} is ready. It installs when pAutofill restarts."),
             Self::Installing(v) => format!("Installing {v}…"),
             Self::Manual { version, .. } => {
                 format!("{version} is available. Download it to replace this copy.")
             }
-            Self::Failed(why) => format!("Could not update: {why}"),
+            Self::Failed(why) => format!("Could not update: {why}. Click to try again."),
             Self::Unsupported => "Updates are not available on this system yet".into(),
         }
     }
+
+    /// A check, download or install is under way.
+    pub fn busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Checking | Self::Downloading(_) | Self::Installing(_)
+        )
+    }
 }
 
-pub struct Updates {
-    pub status: Status,
-    /// A check, download or install is under way.
-    busy: bool,
-    /// "Restart to update" was chosen for a waiting update.
-    install_now: bool,
+struct Updates {
+    status: Status,
+    /// The downloaded update, once it is ready.
+    pending: Option<Pending>,
 }
 
 impl Global for Updates {}
 
-/// Starts checking: once shortly after launch, then every six hours, while automatic updates
-/// are on.
+/// A downloaded, checked update waiting to be installed, as kept beside it on disk.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Pending {
+    version: String,
+    /// The file's name in the updates folder.
+    file: String,
+    /// Its SHA-256, checked again before it is installed.
+    sha256: String,
+}
+
+/// The folder downloaded updates wait in, inside pAutofill's own data folder.
+fn folder() -> PathBuf {
+    crate::data_dir().join("updates")
+}
+
+fn record() -> PathBuf {
+    folder().join("pending.json")
+}
+
+fn hash(file: &Path) -> Option<String> {
+    let bytes = std::fs::read(file).ok()?;
+    let digest = Sha256::digest(&bytes);
+    Some(digest.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    }))
+}
+
+/// The update waiting on disk, if it is newer than this copy and still matches its checksum.
+/// Anything else in the folder is cleared away.
+fn waiting() -> Option<(Pending, PathBuf)> {
+    let found = std::fs::read(record())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Pending>(&bytes).ok())
+        .filter(|pending| {
+            Version::parse(&pending.version).is_some_and(|version| version > current())
+        })
+        .map(|pending| {
+            let file = folder().join(&pending.file);
+            (pending, file)
+        })
+        .filter(|(pending, file)| {
+            !pending.file.contains(['/', '\\']) && hash(file).as_deref() == Some(&pending.sha256)
+        });
+    if found.is_none() {
+        let _ = std::fs::remove_dir_all(folder());
+    }
+    found
+}
+
+/// Called first thing at launch: installs an update downloaded earlier and returns true, in
+/// which case this copy should quit at once and let the installer open the new one.
+pub fn install_waiting(show: bool) -> bool {
+    if SYSTEM.is_none() || !crate::platform::can_replace_self() {
+        return false;
+    }
+    let Some((_, file)) = waiting() else {
+        return false;
+    };
+    if crate::platform::install_update(&file, show).is_err() {
+        // Never try the same file at every start.
+        let _ = std::fs::remove_dir_all(folder());
+        return false;
+    }
+    true
+}
+
+/// Starts checking: once shortly after launch, then every six hours.
 pub fn start(cx: &mut App) {
     let status = if SYSTEM.is_some() {
         Status::Idle
@@ -90,8 +163,7 @@ pub fn start(cx: &mut App) {
     };
     cx.set_global(Updates {
         status,
-        busy: false,
-        install_now: false,
+        pending: None,
     });
     if SYSTEM.is_none() {
         return;
@@ -99,11 +171,7 @@ pub fn start(cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor().timer(FIRST_CHECK).await;
         loop {
-            cx.update(|cx| {
-                if automatic(cx) {
-                    run(false, cx);
-                }
-            });
+            cx.update(check_now);
             cx.background_executor().timer(EVERY).await;
         }
     })
@@ -116,23 +184,28 @@ pub fn status(cx: &App) -> Status {
         .map_or(Status::Unsupported, |u| u.status.clone())
 }
 
-/// Checks now and installs whatever it finds without waiting, reopening Settings after. With
-/// an update already waiting, installs that one.
-pub fn check_now(cx: &mut App) {
-    if let Some(updates) = cx
-        .has_global::<Updates>()
-        .then(|| cx.global_mut::<Updates>())
-        && matches!(updates.status, Status::Waiting(_))
-    {
-        updates.install_now = true;
+/// Installs the downloaded update now, and opens the new version with Settings.
+pub fn restart_now(cx: &mut App) {
+    let Some(pending) = cx.try_global::<Updates>().and_then(|u| u.pending.clone()) else {
         return;
-    }
-    run(true, cx);
-}
-
-fn automatic(cx: &App) -> bool {
-    cx.try_global::<crate::Service>()
-        .is_some_and(|service| service.0.settings().auto_update)
+    };
+    let Some(version) = Version::parse(&pending.version) else {
+        return;
+    };
+    set(Status::Installing(version), cx);
+    let file = folder().join(&pending.file);
+    cx.spawn(async move |cx| {
+        let installed = cx
+            .background_executor()
+            .spawn(async move { crate::platform::install_update(&file, true) })
+            .await;
+        match installed {
+            // The installer takes over from here and opens the new version.
+            Ok(()) => cx.update(|cx| cx.quit()),
+            Err(why) => cx.update(|cx| set(Status::Failed(why), cx)),
+        }
+    })
+    .detach();
 }
 
 fn set(status: Status, cx: &mut App) {
@@ -158,17 +231,16 @@ fn blocking<T>(work: impl AsyncFnOnce(&reqwest::Client) -> Result<T, String>) ->
     })
 }
 
-fn run(asked: bool, cx: &mut App) {
+/// Looks for a newer version and downloads it. Does nothing while one is being checked,
+/// downloaded or installed, or once one is ready.
+pub fn check_now(cx: &mut App) {
     let Some(system) = SYSTEM else { return };
-    {
-        let Some(updates) = cx.try_global::<Updates>() else {
-            return;
-        };
-        if updates.busy {
-            return;
-        }
+    let Some(updates) = cx.try_global::<Updates>() else {
+        return;
+    };
+    if updates.status.busy() || matches!(updates.status, Status::Ready(_)) {
+        return;
     }
-    cx.global_mut::<Updates>().busy = true;
     set(Status::Checking, cx);
     cx.spawn(async move |cx| {
         let found = cx
@@ -193,72 +265,56 @@ fn run(asked: bool, cx: &mut App) {
             };
             return finish(status, cx);
         }
+        // Downloaded earlier and still waiting: nothing to fetch.
+        if let Some((pending, _)) = waiting()
+            && pending.version == update.version.to_string()
+        {
+            let version = update.version;
+            cx.update(|cx| {
+                cx.global_mut::<Updates>().pending = Some(pending);
+                set(Status::Ready(version), cx);
+            });
+            return;
+        }
         cx.update(|cx| set(Status::Downloading(update.version), cx));
-        let file = download_path(&update);
-        let target = file.clone();
         let fetched = cx
             .background_executor()
-            .spawn(async move {
-                let job = update.clone();
-                blocking(async move |client| {
-                    if let Some(folder) = target.parent() {
-                        let _ = std::fs::remove_dir_all(folder);
-                        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-                    }
-                    releases::download(client, &job, &target)
-                        .await
-                        .map_err(|e| e.to_string())
-                })
-                .map(|()| update)
-            })
+            .spawn(async move { fetch(&update).map(|pending| (update.version, pending)) })
             .await;
-        let update = match fetched {
-            Ok(update) => update,
-            Err(why) => return finish(Status::Failed(why), cx),
-        };
-        // An automatic update waits until no pAutofill window is open, or until "Restart to
-        // update" is chosen.
-        let mut show = asked;
-        if !asked {
-            cx.update(|cx| set(Status::Waiting(update.version), cx));
-            loop {
-                let (idle, now) =
-                    cx.update(|cx| (cx.windows().is_empty(), cx.global::<Updates>().install_now));
-                if idle || now {
-                    show = now;
-                    break;
-                }
-                cx.background_executor().timer(WAIT_FOR_IDLE).await;
-            }
-        }
-        cx.update(|cx| set(Status::Installing(update.version), cx));
-        let installed = cx
-            .background_executor()
-            .spawn(async move { crate::platform::install_update(&file, show) })
-            .await;
-        match installed {
-            // The installer takes over from here and opens the new version.
-            Ok(()) => cx.update(|cx| cx.quit()),
+        match fetched {
+            Ok((version, pending)) => cx.update(|cx| {
+                cx.global_mut::<Updates>().pending = Some(pending);
+                set(Status::Ready(version), cx);
+            }),
             Err(why) => finish(Status::Failed(why), cx),
         }
     })
     .detach();
 }
 
-fn finish(status: Status, cx: &mut AsyncApp) {
-    cx.update(|cx| {
-        if cx.has_global::<Updates>() {
-            let updates = cx.global_mut::<Updates>();
-            updates.busy = false;
-            updates.install_now = false;
-        }
-        set(status, cx);
-    });
+/// Downloads the update into an emptied updates folder and records it as waiting.
+fn fetch(update: &Update) -> Result<Pending, String> {
+    let folder = folder();
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let file = folder.join(&update.name);
+    let job = update.clone();
+    let target = file.clone();
+    blocking(async move |client| {
+        releases::download(client, &job, &target)
+            .await
+            .map_err(|e| e.to_string())
+    })?;
+    let pending = Pending {
+        version: update.version.to_string(),
+        file: update.name.clone(),
+        sha256: hash(&file).ok_or("could not read the download")?,
+    };
+    let json = serde_json::to_vec(&pending).map_err(|e| e.to_string())?;
+    std::fs::write(record(), json).map_err(|e| e.to_string())?;
+    Ok(pending)
 }
 
-/// A folder of its own in the temporary folder, emptied before each download.
-fn download_path(update: &Update) -> PathBuf {
-    std::env::temp_dir()
-        .join("pautofill-update")
-        .join(&update.name)
+fn finish(status: Status, cx: &mut AsyncApp) {
+    cx.update(|cx| set(status, cx));
 }

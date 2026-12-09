@@ -1,7 +1,11 @@
 //! The pAutofill icon in the notification area, where Windows keeps apps that run in the
-//! background. A click opens Settings; a right click offers Settings and Quit.
+//! background. A click opens Settings; a right click offers Settings, Check for Updates and
+//! Quit. It can be hidden from Settings.
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
@@ -27,12 +31,7 @@ use windows::{
     core::{PCSTR, PCWSTR, w},
 };
 
-/// What was chosen from the icon.
-#[derive(Clone, Copy)]
-pub enum Chosen {
-    Settings,
-    Quit,
-}
+pub use super::super::Chosen;
 
 static CHOICES: OnceLock<UnboundedSender<Chosen>> = OnceLock::new();
 /// The message Explorer broadcasts when the taskbar is created again, after it restarts.
@@ -41,12 +40,17 @@ static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 const NOTICE: u32 = WM_APP + 1;
 const SETTINGS: usize = 1;
 const QUIT: usize = 2;
+const CHECK: usize = 3;
+/// Whether the icon is wanted in the notification area.
+static VISIBLE: AtomicBool = AtomicBool::new(true);
+/// The hidden window the icon belongs to, as a number so it can be kept in a static.
+static WINDOW: AtomicUsize = AtomicUsize::new(0);
 /// A press of Space or Enter on the icon, as against a click: `NIN_SELECT` with the key flag.
 const KEY_SELECT: u32 = NIN_SELECT | 1;
 
-/// Puts the icon in the notification area. Must be called on the thread that runs the app's
-/// message loop; what is chosen from the icon arrives on the returned channel.
-pub fn install() -> Option<UnboundedReceiver<Chosen>> {
+/// Puts the icon in the notification area, shown or not. Must be called on the thread that
+/// runs the app's message loop; what is chosen from the icon arrives on the returned channel.
+pub fn install(show: bool) -> Option<UnboundedReceiver<Chosen>> {
     let (sender, choices) = unbounded();
     CHOICES.set(sender).ok()?;
     // SAFETY: the class and window are created once, on the calling thread, with a window
@@ -80,11 +84,29 @@ pub fn install() -> Option<UnboundedReceiver<Chosen>> {
         )
         .ok()?;
         dark_menus();
+        WINDOW.store(window.0 as usize, Ordering::Relaxed);
+        VISIBLE.store(show, Ordering::Relaxed);
         // At sign-in the taskbar may not be there yet; the icon is added when it announces
         // itself.
-        add(window);
+        if show {
+            add(window);
+        }
     }
     Some(choices)
+}
+
+/// Shows or hides the icon.
+pub fn show(on: bool) {
+    let window = WINDOW.load(Ordering::Relaxed);
+    if window == 0 || VISIBLE.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    let window = HWND(window as *mut _);
+    if on {
+        add(window);
+    } else {
+        remove(window);
+    }
 }
 
 fn send(chosen: Chosen) {
@@ -154,6 +176,7 @@ fn menu(window: HWND) {
             return;
         };
         let _ = AppendMenuW(menu, MF_STRING, SETTINGS, w!("Settings"));
+        let _ = AppendMenuW(menu, MF_STRING, CHECK, w!("Check for updates"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, QUIT, w!("Quit pAutofill"));
         let _ = SetMenuDefaultItem(menu, SETTINGS as u32, 0);
@@ -175,6 +198,7 @@ fn menu(window: HWND) {
     };
     match chosen {
         SETTINGS => send(Chosen::Settings),
+        CHECK => send(Chosen::CheckUpdates),
         QUIT => {
             remove(window);
             send(Chosen::Quit);
@@ -226,7 +250,9 @@ unsafe extern "system" fn on_message(
         return LRESULT(0);
     }
     if TASKBAR_CREATED.get() == Some(&message) {
-        add(window);
+        if VISIBLE.load(Ordering::Relaxed) {
+            add(window);
+        }
         return LRESULT(0);
     }
     // SAFETY: passes on exactly what this procedure was called with.

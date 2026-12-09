@@ -11,6 +11,7 @@ use gpui_kit::{
         checkbox::Checkbox,
         input::{Input, InputEvent, InputState},
         menu::{DropdownMenu as _, PopupMenuItem},
+        switch::Switch,
         *,
     },
     *,
@@ -153,6 +154,8 @@ pub struct Settings {
     /// The welcome screen shows while nothing is set up, unless it was skipped.
     welcome: Welcome,
     /// What the last action on each tab or area came to, shown under it.
+    /// Why open at login could not be changed, if it could not.
+    login_problem: Option<String>,
     said: HashMap<&'static str, String>,
     /// Redraws the codes as they count down.
     _tick: Task<()>,
@@ -277,6 +280,7 @@ pub fn show(cx: &mut App) {
                     } else {
                         Welcome::Offered
                     },
+                    login_problem: None,
                     said: HashMap::new(),
                     _tick: tick,
                 }
@@ -516,6 +520,32 @@ fn fact(
                 .child(div().child(title.into()))
                 .child(note(detail, look)),
         )
+}
+
+/// A row in the Settings tab with a switch at its end.
+fn switch_row(
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    title: impl Into<SharedString>,
+    detail: SharedString,
+    look: Look,
+    switch: Switch,
+) -> Stateful<Div> {
+    row(id, look)
+        .gap(px(14.))
+        .px(px(14.))
+        .py(px(10.))
+        .child(svg().path(icon).size(px(18.)).text_color(look.ink))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().child(title.into()))
+                .child(note(detail, look)),
+        )
+        .child(switch)
 }
 
 fn labelled(label: &'static str, input: impl IntoElement) -> Div {
@@ -1538,72 +1568,135 @@ impl Settings {
             )
             .on_click(|_, _, cx| cx.open_url(GUIDE)),
         )
-        .child(heading("Updates", look))
-        .child(Self::updates(look, cx))
+        .child(heading("App", look))
+        .child(self.app_rows(look, cx))
     }
 
-    /// The version, where updating stands, a button for what can be done now, and whether
-    /// updates install themselves.
-    fn updates(look: Look, cx: &mut Context<Self>) -> Div {
+    /// The app itself: its version, which checks for updates when clicked and offers to
+    /// restart into one that is ready; opening at login; and its icon in the menu bar.
+    fn app_rows(&self, look: Look, cx: &mut Context<Self>) -> Div {
         use crate::update::{self, Status};
         let status = update::status(cx);
-        let automatic = service(cx).is_none_or(|backend| backend.settings().auto_update);
-        let busy = matches!(
-            status,
-            Status::Checking | Status::Downloading(_) | Status::Installing(_)
-        );
-        let mut section = div().flex().flex_col().gap(px(4.)).child(fact(
-            "version",
-            "icons/refresh-cw.svg",
-            format!("pAutofill {}", update::CURRENT),
-            status.describe(),
-            look,
-        ));
-        if status == Status::Unsupported {
-            return section;
-        }
         let button = match &status {
+            Status::Ready(_) => Some(
+                Button::new("restart")
+                    .primary()
+                    .label("Restart now")
+                    .on_click(|_, _, cx| {
+                        cx.stop_propagation();
+                        update::restart_now(cx);
+                    }),
+            ),
             Status::Manual { version, page } => {
                 let page = page.clone();
-                Button::new("update")
-                    .primary()
-                    .label(format!("Download {version}"))
-                    .on_click(move |_, _, cx| cx.open_url(&page))
-            }
-            Status::Waiting(_) => Button::new("update")
-                .primary()
-                .label("Restart to update")
-                .on_click(|_, _, cx| update::check_now(cx)),
-            _ => Button::new("update")
-                .label("Check now")
-                .disabled(busy)
-                .on_click(|_, _, cx| update::check_now(cx)),
-        };
-        section = section.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(10.))
-                .px(px(4.))
-                .py(px(6.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(Checkbox::new("auto-update").checked(automatic).on_click(
-                            |checked: &bool, _, cx| {
-                                if let Some(backend) = service(cx) {
-                                    backend.set_auto_update(*checked);
-                                }
-                            },
-                        ))
-                        .child("Install updates automatically"),
+                Some(
+                    Button::new("download")
+                        .primary()
+                        .label(format!("Download {version}"))
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            cx.open_url(&page);
+                        }),
                 )
-                .child(button),
+            }
+            _ => None,
+        };
+        let can_check = !status.busy() && status != Status::Unsupported;
+        let version = row("version", look)
+            .gap(px(14.))
+            .px(px(14.))
+            .py(px(10.))
+            .when(can_check, Styled::cursor_pointer)
+            .child(
+                svg()
+                    .path("icons/refresh-cw.svg")
+                    .size(px(18.))
+                    .text_color(look.ink),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().child(format!("pAutofill {}", update::CURRENT)))
+                    .child(note(status.describe(), look)),
+            )
+            .children(button)
+            .on_click(move |_, _, cx| {
+                if can_check {
+                    update::check_now(cx);
+                }
+            });
+
+        let settings = service(cx).map(|backend| backend.settings());
+        let available = platform::opens_at_login();
+        let at_login = available
+            .or_else(|| settings.as_ref().map(|s| s.open_at_login))
+            .unwrap_or(true);
+        let login_detail: SharedString = match (&self.login_problem, available) {
+            (Some(problem), _) => problem.clone().into(),
+            (None, None) => "Available once pAutofill is in your Applications folder".into(),
+            (None, Some(_)) => {
+                "Starts quietly in the background, so the shortcut always works".into()
+            }
+        };
+        let login = switch_row(
+            "login",
+            "icons/power.svg",
+            "Open at login",
+            login_detail,
+            look,
+            Switch::new("login-switch")
+                .checked(at_login)
+                .disabled(available.is_none())
+                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                    this.login_problem = platform::set_open_at_login(*on).err();
+                    if this.login_problem.is_none()
+                        && let Some(backend) = service(cx)
+                    {
+                        backend.set_open_at_login(*on);
+                        backend.set_login_applied();
+                    }
+                    cx.notify();
+                })),
         );
-        section
+
+        let in_bar = settings.is_none_or(|s| s.menu_bar);
+        let (bar_title, bar_detail) = if cfg!(target_os = "windows") {
+            (
+                "Show in the notification area",
+                "pAutofill's icon by the clock, with Settings and Quit",
+            )
+        } else {
+            (
+                "Show in the menu bar",
+                "pAutofill's icon by the clock, with Settings and Quit",
+            )
+        };
+        let bar = switch_row(
+            "menu-bar",
+            "icons/panel-top.svg",
+            bar_title,
+            bar_detail.into(),
+            look,
+            Switch::new("menu-bar-switch")
+                .checked(in_bar)
+                .on_click(|on: &bool, _, cx| {
+                    if let Some(backend) = service(cx) {
+                        backend.set_menu_bar(*on);
+                    }
+                    platform::tray::show(*on);
+                }),
+        );
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(version)
+            .child(login)
+            .child(bar)
     }
 
     /// The accounts an import found: how many, the free places on the plan, and each account

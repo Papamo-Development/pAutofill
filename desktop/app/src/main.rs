@@ -190,6 +190,39 @@ fn request_file() -> PathBuf {
     std::env::temp_dir().join("pautofill.request")
 }
 
+/// Open at login is on unless turned off. It is given to the system once; after that the
+/// system's own list counts, so turning it off there sticks. Builds from source leave the
+/// login items alone.
+fn apply_login_once(service: &backend::Backend, settings: &backend::Settings) {
+    if !settings.login_applied
+        && !cfg!(debug_assertions)
+        && platform::set_open_at_login(settings.open_at_login).is_ok()
+    {
+        service.set_login_applied();
+    }
+}
+
+/// pAutofill's icon in the menu bar, or the notification area on Windows, which keeps
+/// background apps there. It can be hidden from Settings.
+fn install_tray(show: bool, cx: &mut App) {
+    let Some(mut choices) = platform::tray::install(show) else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        while let Some(chosen) = choices.next().await {
+            cx.update(|cx| match chosen {
+                platform::Chosen::Settings => ui::settings::show(cx),
+                platform::Chosen::CheckUpdates => {
+                    ui::settings::show(cx);
+                    update::check_now(cx);
+                }
+                platform::Chosen::Quit => cx.quit(),
+            });
+        }
+    })
+    .detach();
+}
+
 fn main() {
     let ask = Ask::from_args();
     // One pAutofill at a time: a second launch passes its request to the running one and quits.
@@ -202,6 +235,11 @@ fn main() {
         return;
     }
     let _ = std::fs::remove_file(request_file());
+    // An update downloaded earlier and not yet installed goes in now; the installer opens the
+    // new version, asked for Settings if this launch was.
+    if update::install_waiting(ask == Ask::Settings) {
+        return;
+    }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         // pAutofill keeps running with no window open; off the Mac the toolkit would quit
@@ -216,6 +254,8 @@ fn main() {
 
             let service = backend::Backend::start(data_dir());
             let mut events = service.subscribe();
+            let settings = service.settings();
+            apply_login_once(&service, &settings);
             cx.set_global(Service(service));
             update::start(cx);
             // A code that has just arrived is offered beside the focused field; anything else
@@ -268,20 +308,7 @@ fn main() {
                 }
             })
             .detach();
-            // Windows keeps background apps in the notification area, which is also where
-            // pAutofill is quit from.
-            #[cfg(target_os = "windows")]
-            if let Some(mut choices) = platform::tray::install() {
-                cx.spawn(async move |cx| {
-                    while let Some(chosen) = choices.next().await {
-                        cx.update(|cx| match chosen {
-                            platform::tray::Chosen::Settings => ui::settings::show(cx),
-                            platform::tray::Chosen::Quit => cx.quit(),
-                        });
-                    }
-                })
-                .detach();
-            }
+            install_tray(settings.menu_bar, cx);
             // Requests from later launches.
             cx.spawn(async move |cx| {
                 loop {

@@ -238,12 +238,17 @@ pub struct Snapshot {
 pub struct Settings {
     /// The picker hotkey, such as `ctrl+alt+space`.
     pub hotkey: String,
-    /// Whether the app starts when you log in.
+    /// Whether the app starts when you log in. On unless turned off. Stored under a new name:
+    /// the old `open_at_login` was never applied, so settings saved with it start with this on.
+    #[serde(default = "yes", rename = "start_at_login")]
     pub open_at_login: bool,
-    /// Whether newer versions are fetched and installed without asking. Settings saved
-    /// before it existed turn it on.
+    /// Whether `open_at_login` has been given to the system once. After that the system's own
+    /// list is what counts, so turning it off there sticks.
+    #[serde(default)]
+    pub login_applied: bool,
+    /// Whether pAutofill's icon shows in the menu bar (the notification area on Windows).
     #[serde(default = "yes")]
-    pub auto_update: bool,
+    pub menu_bar: bool,
 }
 
 const fn yes() -> bool {
@@ -257,8 +262,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             hotkey: DEFAULT_HOTKEY.to_owned(),
-            open_at_login: false,
-            auto_update: true,
+            open_at_login: true,
+            login_applied: false,
+            menu_bar: true,
         }
     }
 }
@@ -1108,9 +1114,16 @@ impl Backend {
         self.shared.changed();
     }
 
-    /// Stores whether updates install themselves.
-    pub fn set_auto_update(&self, on: bool) {
-        self.shared.with(|s| s.settings.auto_update = on);
+    /// Records that open at login has been given to the system.
+    pub fn set_login_applied(&self) {
+        self.shared.with(|s| s.settings.login_applied = true);
+        self.shared.save(&[Item::Settings]);
+        self.shared.changed();
+    }
+
+    /// Stores whether the icon shows in the menu bar. The UI shows or hides it.
+    pub fn set_menu_bar(&self, on: bool) {
+        self.shared.with(|s| s.settings.menu_bar = on);
         self.shared.save(&[Item::Settings]);
         self.shared.changed();
     }
@@ -1227,12 +1240,28 @@ mod tests {
     }
 
     #[test]
+    fn settings_saved_before_the_switches_turn_both_on() {
+        let old: Settings = serde_json::from_str(
+            r#"{"hotkey":"ctrl+alt+space","open_at_login":false,"auto_update":true}"#,
+        )
+        .unwrap();
+        assert!(old.open_at_login && old.menu_bar && !old.login_applied);
+        let saved = serde_json::to_string(&Settings::default()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Settings>(&saved).unwrap(),
+            Settings::default()
+        );
+    }
+
+    #[test]
     fn storage_round_trip_through_a_new_backend() {
         let (app, store) = backend(|_| {});
         let id = app.add_entry(KEY, Some("Bank:ana@example.com")).unwrap();
         app.record_use("net.example.app", &id);
         app.set_hotkey("cmd+shift+k");
-        app.set_open_at_login(true);
+        app.set_open_at_login(false);
+        app.set_menu_bar(false);
+        app.set_login_applied();
         app.shared()
             .test_change_login(|s| s.login.account = Some(account("42", false)));
         drop(app);
@@ -1258,8 +1287,9 @@ mod tests {
             again.settings(),
             Settings {
                 hotkey: "cmd+shift+k".into(),
-                open_at_login: true,
-                auto_update: true,
+                open_at_login: false,
+                login_applied: true,
+                menu_bar: false,
             }
         );
         assert_eq!(again.codes("net.example.app", now_ms()).recent.len(), 1);
