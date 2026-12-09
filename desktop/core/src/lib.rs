@@ -20,5 +20,6 @@ pub mod session;
 pub mod sms;
 pub mod sse;
 pub mod totp;
+pub mod update;
 pub mod usage;
 pub mod vault;

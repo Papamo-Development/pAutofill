@@ -30,6 +30,7 @@ mod platform;
     clippy::cast_possible_wrap
 )]
 mod ui;
+mod update;
 
 use futures_util::StreamExt as _;
 use global_hotkey::{
@@ -153,6 +154,9 @@ impl Ask {
         match word {
             "pick" => Self::Pick,
             "offer" => Self::Offer,
+            // A second `--background` launch, such as an update opening the new version
+            // while the old one is still closing, leaves an empty request: nothing to show.
+            "" => Self::Nothing,
             _ => Self::Settings,
         }
     }
@@ -213,6 +217,7 @@ fn main() {
             let service = backend::Backend::start(data_dir());
             let mut events = service.subscribe();
             cx.set_global(Service(service));
+            update::start(cx);
             // A code that has just arrived is offered beside the focused field; anything else
             // only needs Settings to show the new state.
             cx.spawn(async move |cx| {

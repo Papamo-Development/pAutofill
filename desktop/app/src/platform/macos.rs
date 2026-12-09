@@ -368,3 +368,127 @@ pub fn request_typing_permission() {
         .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         .spawn();
 }
+
+/// The `pAutofill.app` this copy runs from, if it can replace it: an app bundle in a folder
+/// it may write to, so not one opened straight from the disk image.
+fn own_bundle() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    // …/pAutofill.app/Contents/MacOS/pautofill
+    let app = exe.parent()?.parent()?.parent()?.to_path_buf();
+    if app.extension()? != "app" || app.starts_with("/Volumes") {
+        return None;
+    }
+    let folder = app.parent()?;
+    let probe = folder.join(".pAutofill-update-probe");
+    std::fs::create_dir(&probe).ok()?;
+    let _ = std::fs::remove_dir(&probe);
+    Some(app)
+}
+
+/// Whether this copy can install an update over itself.
+pub fn can_replace_self() -> bool {
+    own_bundle().is_some()
+}
+
+/// Installs the app from a downloaded, checked disk image: copies it out next to this one and
+/// checks its signature and identity while this copy still runs, so a bad image changes
+/// nothing. Then a small script waits for this copy to quit, swaps the two and opens the new
+/// one, in the background or, when `show` is set, with Settings.
+pub fn install_update(image: &std::path::Path, show: bool) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let app = own_bundle().ok_or("pAutofill cannot replace itself where it is")?;
+    let folder = app.parent().ok_or("no folder")?;
+    let staged = folder.join(".pAutofill.app.update");
+    let mount = std::env::temp_dir().join("pautofill-update-mount");
+    let _ = std::fs::remove_dir_all(&staged);
+    let _ = Command::new("/usr/bin/hdiutil")
+        .args(["detach", "-quiet", "-force"])
+        .arg(&mount)
+        .status();
+    std::fs::create_dir_all(&mount).map_err(|e| e.to_string())?;
+    let run = |command: &mut Command, what: &str| -> Result<(), String> {
+        let ok = command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if ok {
+            Ok(())
+        } else {
+            Err(format!("could not {what}"))
+        }
+    };
+    run(
+        Command::new("/usr/bin/hdiutil")
+            .args([
+                "attach",
+                "-nobrowse",
+                "-readonly",
+                "-noautoopen",
+                "-mountpoint",
+            ])
+            .arg(&mount)
+            .arg(image),
+        "open the update's disk image",
+    )?;
+    let copied = run(
+        Command::new("/usr/bin/ditto")
+            .arg(mount.join("pAutofill.app"))
+            .arg(&staged),
+        "copy the new version",
+    );
+    let _ = Command::new("/usr/bin/hdiutil")
+        .args(["detach", "-quiet", "-force"])
+        .arg(&mount)
+        .status();
+    let _ = std::fs::remove_dir(&mount);
+    copied?;
+    let checked = run(
+        Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&staged),
+        "check the new version's signature",
+    )
+    .and_then(|()| {
+        let id = Command::new("/usr/bin/defaults")
+            .arg("read")
+            .arg(staged.join("Contents/Info"))
+            .arg("CFBundleIdentifier")
+            .output()
+            .map_err(|e| e.to_string())?;
+        if String::from_utf8_lossy(&id.stdout).trim() == "dev.papamo.pautofill" {
+            Ok(())
+        } else {
+            Err("the update is not pAutofill".into())
+        }
+    });
+    if let Err(why) = checked {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(why);
+    }
+    // Waits for this copy to quit, puts the new one in its place (or the old one back if that
+    // fails), and opens whichever is there.
+    let script = r#"
+        while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+        old="$2.old"
+        rm -rf "$old"
+        if mv "$2" "$old"; then
+          if mv "$3" "$2"; then rm -rf "$old"; else mv "$old" "$2"; fi
+        fi
+        rm -rf "$3" "$5"
+        /usr/bin/open -n "$2" --args "$4"
+    "#;
+    Command::new("/bin/sh")
+        .args(["-c", script, "pautofill-update"])
+        .arg(std::process::id().to_string())
+        .arg(&app)
+        .arg(&staged)
+        .arg(if show { "settings" } else { "--background" })
+        .arg(image.parent().unwrap_or(image))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("could not start the installer: {e}"))
+}

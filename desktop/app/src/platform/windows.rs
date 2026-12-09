@@ -503,3 +503,43 @@ pub fn accent() -> u32 {
         0x0000_78d4
     }
 }
+
+/// Whether this copy was put in place by the installer, which an update runs again. The
+/// portable zip is left for the person to replace.
+pub fn can_replace_self() -> bool {
+    let Some(programs) = std::env::var_os("LOCALAPPDATA").map(|local| {
+        std::path::PathBuf::from(local)
+            .join("Programs")
+            .join("pAutofill")
+    }) else {
+        return false;
+    };
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+        .is_some_and(|folder| {
+            folder
+                .as_os_str()
+                .eq_ignore_ascii_case(programs.as_os_str())
+        })
+}
+
+/// Runs a downloaded, checked installer without any window. It closes this copy, installs
+/// over it and opens the new one, in the background or, when `show` is set, with Settings.
+pub fn install_update(installer: &std::path::Path, show: bool) -> Result<(), String> {
+    std::process::Command::new(installer)
+        .args([
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/CLOSEAPPLICATIONS",
+            if show {
+                "/launch=settings"
+            } else {
+                "/launch=--background"
+            },
+        ])
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("could not start the installer: {e}"))
+}

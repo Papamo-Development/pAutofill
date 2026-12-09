@@ -126,6 +126,10 @@ enum Welcome {
 struct Open(Option<AnyWindowHandle>);
 impl Global for Open {}
 
+/// The open Settings view, told to draw again when something it shows changes.
+struct View(WeakEntity<Settings>);
+impl Global for View {}
+
 pub struct Settings {
     tab: Tab,
     search: Entity<InputState>,
@@ -277,6 +281,7 @@ pub fn show(cx: &mut App) {
                     _tick: tick,
                 }
             });
+            cx.set_global(View(view.downgrade()));
             // `PAUTOFILL_IMPORT` with the demo lists a file's accounts, for screenshots.
             if std::env::var_os("PAUTOFILL_DEMO").is_some()
                 && let Some(path) = std::env::var_os("PAUTOFILL_IMPORT")
@@ -354,8 +359,9 @@ fn fluent_colours(theme: &mut Theme, dark: bool, accent: u32) {
 
 /// Redraws the window, if it is open, after the backend's state changed.
 pub fn refresh(cx: &mut App) {
-    if let Some(handle) = cx.try_global::<Open>().and_then(|open| open.0) {
-        let _ = handle.update(cx, |_, window, _| window.refresh());
+    // The view, not just its window: GPUI draws a view again only when told it changed.
+    if let Some(view) = cx.try_global::<View>().and_then(|view| view.0.upgrade()) {
+        view.update(cx, |_, cx| cx.notify());
     }
 }
 
@@ -1532,6 +1538,72 @@ impl Settings {
             )
             .on_click(|_, _, cx| cx.open_url(GUIDE)),
         )
+        .child(heading("Updates", look))
+        .child(Self::updates(look, cx))
+    }
+
+    /// The version, where updating stands, a button for what can be done now, and whether
+    /// updates install themselves.
+    fn updates(look: Look, cx: &mut Context<Self>) -> Div {
+        use crate::update::{self, Status};
+        let status = update::status(cx);
+        let automatic = service(cx).is_none_or(|backend| backend.settings().auto_update);
+        let busy = matches!(
+            status,
+            Status::Checking | Status::Downloading(_) | Status::Installing(_)
+        );
+        let mut section = div().flex().flex_col().gap(px(4.)).child(fact(
+            "version",
+            "icons/refresh-cw.svg",
+            format!("pAutofill {}", update::CURRENT),
+            status.describe(),
+            look,
+        ));
+        if status == Status::Unsupported {
+            return section;
+        }
+        let button = match &status {
+            Status::Manual { version, page } => {
+                let page = page.clone();
+                Button::new("update")
+                    .primary()
+                    .label(format!("Download {version}"))
+                    .on_click(move |_, _, cx| cx.open_url(&page))
+            }
+            Status::Waiting(_) => Button::new("update")
+                .primary()
+                .label("Restart to update")
+                .on_click(|_, _, cx| update::check_now(cx)),
+            _ => Button::new("update")
+                .label("Check now")
+                .disabled(busy)
+                .on_click(|_, _, cx| update::check_now(cx)),
+        };
+        section = section.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(10.))
+                .px(px(4.))
+                .py(px(6.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(Checkbox::new("auto-update").checked(automatic).on_click(
+                            |checked: &bool, _, cx| {
+                                if let Some(backend) = service(cx) {
+                                    backend.set_auto_update(*checked);
+                                }
+                            },
+                        ))
+                        .child("Install updates automatically"),
+                )
+                .child(button),
+        );
+        section
     }
 
     /// The accounts an import found: how many, the free places on the plan, and each account

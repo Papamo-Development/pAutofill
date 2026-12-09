@@ -240,6 +240,14 @@ pub struct Settings {
     pub hotkey: String,
     /// Whether the app starts when you log in.
     pub open_at_login: bool,
+    /// Whether newer versions are fetched and installed without asking. Settings saved
+    /// before it existed turn it on.
+    #[serde(default = "yes")]
+    pub auto_update: bool,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 /// The default picker hotkey.
@@ -250,6 +258,7 @@ impl Default for Settings {
         Self {
             hotkey: DEFAULT_HOTKEY.to_owned(),
             open_at_login: false,
+            auto_update: true,
         }
     }
 }
@@ -1098,6 +1107,13 @@ impl Backend {
         self.shared.save(&[Item::Settings]);
         self.shared.changed();
     }
+
+    /// Stores whether updates install themselves.
+    pub fn set_auto_update(&self, on: bool) {
+        self.shared.with(|s| s.settings.auto_update = on);
+        self.shared.save(&[Item::Settings]);
+        self.shared.changed();
+    }
 }
 
 /// Takes in a fresh sign-in. A pairing for the same account and server keeps its archive key
@@ -1242,7 +1258,8 @@ mod tests {
             again.settings(),
             Settings {
                 hotkey: "cmd+shift+k".into(),
-                open_at_login: true
+                open_at_login: true,
+                auto_update: true,
             }
         );
         assert_eq!(again.codes("net.example.app", now_ms()).recent.len(), 1);

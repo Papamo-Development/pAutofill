@@ -52,7 +52,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
   Flags: uninsdeletevalue; Tasks: login
 
 [Run]
-Filename: "{app}\pautofill.exe"; Description: "Open pAutofill"; Flags: nowait postinstall
+Filename: "{app}\pautofill.exe"; Description: "Open pAutofill"; Flags: nowait postinstall skipifsilent
+; An update runs this installer silently from pAutofill itself, which passes /launch= with
+; how to open the new version: in the background, or with Settings when asked for.
+Filename: "{app}\pautofill.exe"; Parameters: "{param:launch|--background}"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/im pautofill.exe /f"; Flags: runhidden; \

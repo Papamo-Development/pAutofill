@@ -23,6 +23,14 @@ Each is something one side does and the other does not, with the reason.
 - `desktop/packaging/windows/package.ps1` makes the zip, and with Inno Setup 6 the per-user installer (Start menu entry, optional start at sign-in with `--background`). Neither is signed, so SmartScreen warns on first run.
 - Not yet checked on Windows 10, on a display with a different scale from the main one, or against elevated apps: Windows does not let a normal app type into an app running as administrator.
 
+## Updates
+
+- The desktop app updates itself from GitHub releases (`desktop/core/src/update.rs`, `desktop/app/src/update.rs`): 30 seconds after it starts and every six hours, while "Install updates automatically" is on in Settings. It downloads this system's file, checks it against the release's `SHA256SUMS`, waits until no pAutofill window is open, then installs and reopens in the background. "Check now" installs at once and reopens Settings.
+- Mac: the new app is copied out of the disk image beside the old one, its signature and bundle identifier checked, and a small script swaps them once the old process has quit. Windows: the installer runs silently and starts the new version. A copy that cannot replace itself (run from the disk image, from a folder it may not write to, or from the Windows zip) links to the release instead.
+- Versions up to 0.1.2 have no updater and were signed ad hoc, so people install the first updating version by hand and allow Accessibility once more; after that the certificate keeps it.
+- Linux has no release and no updater yet. The browser extension is updated by its stores.
+- Settings may show a status change only when its window is next drawn: GPUI does not draw a window that is fully covered.
+
 ## Not deployed
 
 The desktop app's own sign-in needs server changes that are written but not deployed: pVault hosted (apply `schema.sql`), then the receiver, then the Papamo site, in that order.

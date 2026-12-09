@@ -32,6 +32,11 @@ if [ "$profile" = debug ]; then
   # rebuild would lose it. A debug build names itself by its identifier instead, which keeps
   # the permission while developing. Release builds must not: anyone could claim the name.
   codesign --force --sign - -r='designated => identifier "dev.papamo.pautofill"' "$app" >/dev/null 2>&1
+elif [ -n "${PAUTOFILL_SIGN_IDENTITY:-}" ]; then
+  # Releases are signed with pAutofill's own certificate, so the designated requirement names
+  # that certificate and stays the same from one version to the next: an update keeps the
+  # Accessibility permission, and no other app can claim it.
+  codesign --force --sign "$PAUTOFILL_SIGN_IDENTITY" ${PAUTOFILL_SIGN_KEYCHAIN:+--keychain "$PAUTOFILL_SIGN_KEYCHAIN"} "$app"
 else
   codesign --force --sign - "$app" >/dev/null 2>&1
 fi

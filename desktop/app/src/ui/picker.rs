@@ -154,6 +154,13 @@ fn demo(now: i64) -> Vec<Rc<Item>> {
         row(Section::Totp, "AWS", "root", "445566", None),
         row(
             Section::Totp,
+            "admin.northwind-engineering.example",
+            "accounts@remote.northwind-engineering.example",
+            "335577",
+            None,
+        ),
+        row(
+            Section::Totp,
             "Cloudflare",
             "me@example.com",
             "778899",
@@ -213,7 +220,7 @@ impl Item {
     }
 }
 
-const ROW: f32 = 40.;
+const ROW: f32 = 48.;
 /// The height of the bar that floats over the bottom of the list.
 const BAR: f32 = 42.;
 const HEIGHT: f32 = 354.;
@@ -283,10 +290,10 @@ pub fn colours(window: &Window) -> Colours {
         Colours {
             ink: 0xffffff,
             muted: 0xffffffb3,
-            tint: 0x00000073,
+            tint: 0x0000002e,
             row: 0xffffff14,
-            rest: 0xffffff14,
-            chosen: 0xffffff3d,
+            rest: 0xffffff0d,
+            chosen: 0xffffff33,
             ring: 0xffffff59,
             veil: 0x00000040,
             edge: 0,
@@ -295,9 +302,9 @@ pub fn colours(window: &Window) -> Colours {
         Colours {
             ink: 0x16181d,
             muted: 0x16181db3,
-            tint: 0xffffff8c,
+            tint: 0xffffff40,
             row: 0xffffff59,
-            rest: 0xffffff59,
+            rest: 0xffffff40,
             chosen: 0xffffffe6,
             ring: 0x16181d40,
             veil: 0xffffff40,
@@ -1140,14 +1147,47 @@ impl Render for Picker {
                                             fill(&picked, &context, this.front, window, cx);
                                         }),
                                     )
+                                    .gap_3()
+                                    // What it is: an authenticator's time left, or where a
+                                    // code came from.
                                     .child(
                                         div()
+                                            .flex_none()
+                                            .w(px(16.))
                                             .flex()
-                                            .items_baseline()
-                                            .gap_2()
-                                            .child(item.name.clone())
+                                            .justify_center()
+                                            .map(|slot| match period {
+                                                Some(period) => slot.child(countdown(
+                                                    left,
+                                                    period as f32,
+                                                    ink,
+                                                    row,
+                                                )),
+                                                None => slot.child(
+                                                    svg()
+                                                        .path(item.section.icon())
+                                                        .size(px(14.))
+                                                        .text_color(rgba(muted)),
+                                                ),
+                                            }),
+                                    )
+                                    // The name over the account or where it came from. Both
+                                    // give way to the code when they run long.
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
                                             .child(
                                                 div()
+                                                    .truncate()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .child(item.name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .truncate()
                                                     .text_xs()
                                                     .text_color(rgba(muted))
                                                     .child(item.when()),
@@ -1155,14 +1195,9 @@ impl Render for Picker {
                                     )
                                     .child(
                                         div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(spaced(&item.code))
-                                            // Authenticator codes show how long they have left.
-                                            .when_some(period, |code, period| {
-                                                code.child(countdown(left, period as f32, ink, row))
-                                            }),
+                                            .flex_none()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(spaced(&item.code)),
                                     )
                                     .into_any_element()
                             }
