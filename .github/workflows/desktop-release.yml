@@ -1,0 +1,148 @@
+name: Desktop release
+
+# Builds pAutofill for desktop on every system from one tag and puts all the installers on
+# that tag's GitHub release, so a release never ships one system without the others.
+#
+#   git tag desktop-v0.1.2 && git push origin desktop-v0.1.2
+#
+# The tag must match the version in desktop/app/Cargo.toml. To rebuild a release that already
+# exists, run this workflow by hand with its tag: the installers are replaced and the release's
+# notes are left as they are.
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build, such as desktop-v0.1.1"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  version:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - id: check
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/app/Cargo.toml | head -1)"
+          if [ "desktop-v$version" != "$TAG" ]; then
+            echo "::error::$TAG does not match version $version in desktop/app/Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: Mac (Apple silicon and Intel)
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p pautofill-core -p pautofill-desktop
+      - run: cargo build --locked --release -p pautofill-desktop --target aarch64-apple-darwin
+      - run: cargo build --locked --release -p pautofill-desktop --target x86_64-apple-darwin
+      # bundle.sh takes the Apple silicon build from target/release and joins the Intel one.
+      - run: |
+          mkdir -p target/release
+          cp target/aarch64-apple-darwin/release/pautofill target/release/pautofill
+          desktop/packaging/macos/bundle.sh release
+          archs="$(lipo -archs target/release/pAutofill.app/Contents/MacOS/pautofill)"; echo "$archs"
+          case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) exit 1 ;; esac
+      # hdiutil is sometimes busy on hosted runners; try a few times.
+      - run: |
+          for try in 1 2 3; do
+            desktop/packaging/macos/dmg.sh && exit 0
+            sleep 10
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/release/pAutofill-${{ needs.version.outputs.version }}-macos.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x64)
+    needs: version
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p pautofill-core -p pautofill-desktop
+      - run: cargo build --locked --release -p pautofill-desktop
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - shell: pwsh
+        run: desktop\packaging\windows\package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            target/release/pAutofill-${{ needs.version.outputs.version }}-windows-x64-setup.exe
+            target/release/pAutofill-${{ needs.version.outputs.version }}-windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish
+    needs: [version, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create or update the release
+        run: |
+          cd out
+          ls -l
+          sums="$(sha256sum * | awk '{print "- `" $2 "`: `" $1 "`"}')"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" * --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            cat > notes.md <<EOF
+          pAutofill for desktop $VERSION.
+
+          Press the shortcut in any app (**⌃ ⌥ Space** on Mac, **Ctrl + Alt + Space** on Windows) to list your recent text message, email and authenticator codes beside the field, and choose one to type it.
+
+          ## Install
+
+          - **Mac:** open \`pAutofill-$VERSION-macos.dmg\` and drag pAutofill into Applications. It is not notarized yet, so the first time macOS refuses: open **System Settings → Privacy & Security** and choose **Open Anyway**. Then allow it under **Accessibility**. macOS 13 or later, Apple silicon and Intel.
+          - **Windows:** run \`pAutofill-$VERSION-windows-x64-setup.exe\`. It installs for your account only. It is not code-signed yet, so SmartScreen may warn: choose **More info**, then **Run anyway**. Windows 10 (1809) or later, 64-bit. \`pAutofill-$VERSION-windows-x64.zip\` holds the program without an installer.
+
+          SHA-256:
+          $sums
+          EOF
+            sed -i 's/^          //' notes.md
+            gh release create "$TAG" pAutofill-* --repo "$GITHUB_REPOSITORY" \
+              --title "pAutofill for desktop $VERSION" --notes-file notes.md --verify-tag
+          fi

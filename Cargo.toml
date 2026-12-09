@@ -8,7 +8,7 @@ exclude = ["receiver"]
 [workspace.package]
 edition = "2024"
 license = "AGPL-3.0-only"
-repository = "https://github.com/keenplify/pAutofill"
+repository = "https://github.com/Papamo-Development/pAutofill"
 rust-version = "1.89"
 
 [workspace.lints.rust]

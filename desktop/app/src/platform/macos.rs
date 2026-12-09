@@ -199,7 +199,7 @@ pub fn focused_field() -> Option<ScreenRect> {
     }
     // Chromium and Electron apps build their accessibility tree only when asked. Ask, give the
     // app a moment, and look again; the tree stays on for later presses.
-    let app = front()?;
+    let app = front_app()?;
     app.enable("AXManualAccessibility");
     app.enable("AXEnhancedUserInterface");
     std::thread::sleep(Duration::from_millis(150));
@@ -207,14 +207,14 @@ pub fn focused_field() -> Option<ScreenRect> {
 }
 
 /// The app in front, asked by process id: the system-wide element often has no answer.
-fn front() -> Option<ax::Owned> {
+fn front_app() -> Option<ax::Owned> {
     frontmost_pid()
         .and_then(ax::app)
         .or_else(|| ax::system()?.attribute("AXFocusedApplication"))
 }
 
 fn read_field() -> Option<ScreenRect> {
-    let field = front()
+    let field = front_app()
         .and_then(|app| app.attribute("AXFocusedUIElement"))
         .or_else(|| ax::system()?.attribute("AXFocusedUIElement"));
     let field = field?;
