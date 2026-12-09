@@ -1,0 +1,4 @@
+# rustfmt.toml asks for Unix line endings, so Rust sources keep them on every system,
+# Windows checkouts included.
+*.rs text eol=lf
+*.toml text eol=lf
