@@ -533,16 +533,18 @@ pub fn toggle(cx: &mut App) {
     // the system outlines and shades only that.
     // On Windows the arrow is drawn in the picker's own window, joined to the panel.
     let spot = arrow.filter(|_| !WINDOWS).map(|arrow| {
-        let width = px(2. * (ARROW + 2.));
+        // Glass bends what is behind it at its own edges, so the arrow's window is larger than
+        // the arrow, with clear room round it. It sits above the panel, out of the panel's
+        // shadow, and only the triangle shows.
+        let height = px(MARGIN + ARROW + LAP);
+        let width = px(2. * (ARROW + MARGIN));
         let x = bounds.left() + px(arrow.x) - width / 2.;
-        // It overlaps the panel's edge by a point so the two read as one shape.
-        let lap = px(1.);
         let y = if arrow.top {
-            bounds.top() - px(ARROW) + lap
+            bounds.top() - px(ARROW + MARGIN)
         } else {
-            bounds.bottom() - lap
+            bounds.bottom() - px(LAP)
         };
-        Bounds::new(point(x, y), gpui_kit::size(width, px(ARROW)))
+        Bounds::new(point(x, y), gpui_kit::size(width, height))
     });
     let pointer: Option<AnyWindowHandle> = arrow.zip(spot).and_then(|(arrow, spot)| {
         cx.open_window(
@@ -558,7 +560,8 @@ pub fn toggle(cx: &mut App) {
                 ..Default::default()
             },
             |window, cx| {
-                super::backdrop::bare(window);
+                #[cfg(target_os = "macos")]
+                super::backdrop::arrow(window, arrow.top, MARGIN.into(), (LAP - JOIN).into());
                 cx.new(|_| Pointer { top: arrow.top })
             },
         )
@@ -672,6 +675,13 @@ pub fn toggle(cx: &mut App) {
             let _ = handle.update(cx, |_, window, _| super::backdrop::adopt(window, native));
         }
     }
+    // The arrow sits just above the picker, out of the panel's shadow.
+    if let Some(pointer) = pointer {
+        let native = pointer.update(cx, |_, window, _| super::backdrop::native_window(window));
+        if let Ok(Some(native)) = native {
+            let _ = handle.update(cx, |_, window, _| super::backdrop::adopt(window, native));
+        }
+    }
     cx.set_global(Open(Some((handle.into(), [pointer, bar.map(Into::into)]))));
 }
 
@@ -718,22 +728,38 @@ fn dismiss(cx: &mut App) {
     }
 }
 
-/// The arrow on the picker's edge, aimed at the text cursor the picker was opened for.
+/// The arrow on the picker's edge, aimed at the text cursor the picker was opened for. The
+/// system draws it in the same glass as the panel, and it takes the colour of the edge it
+/// stands on.
 struct Pointer {
     top: bool,
 }
 
 impl Render for Pointer {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // Pointing down it comes out of the bar, which is lighter: the bar's colour goes over
+        // the panel's.
+        let colours = colours(window);
+        let mut shape = div()
+            .size_full()
+            .relative()
+            .child(tail(self.top, colours.tint, 0).absolute().size_full());
+        if !self.top {
+            shape = shape.child(tail(false, colours.veil, 0).absolute().size_full());
+        }
+        // A border along its two outer edges, in the shade of the glass's own rim.
         let dark = matches!(
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
-        // It cannot be cut from the glass itself, so it is drawn in a matching shade with a
-        // rim along its two outer edges.
-        let shade = if dark { 0x3a3a3ef5_u32 } else { 0xf1f1f4f5 };
-        let rim = if dark { 0xffffff4d_u32 } else { 0x00000033 };
-        tail(self.top, shade, rim).size_full()
+        let rim = if dark { 0xffffff47_u32 } else { 0x0000002e };
+        shape = shape.child(tail(self.top, 0, rim).absolute().size_full());
+        let room = div().size_full().px(px(MARGIN));
+        if self.top {
+            room.pt(px(MARGIN)).pb(px(LAP - JOIN)).child(shape)
+        } else {
+            room.pt(px(LAP - JOIN)).pb(px(MARGIN)).child(shape)
+        }
     }
 }
 
@@ -782,6 +808,11 @@ struct Arrow {
 
 /// How far the arrow reaches out from the panel's edge.
 const ARROW: f32 = 9.;
+/// How far the Mac's arrow window reaches over the panel, and the clear room round the arrow
+/// in it. Only the triangle shows, overlapping the panel's edge by `JOIN`.
+const LAP: f32 = 16.;
+const MARGIN: f32 = 8.;
+const JOIN: f32 = 1.;
 /// The clear margin round the panel on Windows, where its shadow and arrow are drawn.
 const SHADE: f32 = 20.;
 

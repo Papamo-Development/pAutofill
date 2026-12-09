@@ -88,6 +88,97 @@ pub fn bare(window: &Window) {
     }
 }
 
+/// Core Graphics' path, only ever handled by pointer.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct CGPath {
+    _opaque: [u8; 0],
+}
+
+// SAFETY: the encoding AppKit gives `CGPathRef`, a pointer to an opaque struct.
+#[cfg(target_os = "macos")]
+unsafe impl objc2::RefEncode for CGPath {
+    const ENCODING_REF: objc2::Encoding =
+        objc2::Encoding::Pointer(&objc2::Encoding::Struct("CGPath", &[]));
+}
+
+/// Fills this window with the same glass as the picker, cut to the arrow's triangle: `margin`
+/// in from the sides and the tip's edge, `lap` in from the edge over the panel. It points up
+/// when `up`. The window has no shadow or colour of its own, and clicks pass through.
+#[cfg(target_os = "macos")]
+pub fn arrow(window: &Window, up: bool, margin: f64, lap: f64) {
+    use objc2::{
+        class, msg_send,
+        rc::{Allocated, Retained},
+        runtime::{AnyClass, AnyObject},
+    };
+    use objc2_foundation::{NSPoint, NSRect};
+
+    bare(window);
+    let Some(view) = native_view(window) else {
+        return;
+    };
+    // SAFETY: as in `install`. The mask's path is copied by the shape layer, and every view
+    // and layer made here is retained by the view it is added to.
+    unsafe {
+        let host: *mut AnyObject = msg_send![view, superview];
+        if host.is_null() {
+            return;
+        }
+        let frame: NSRect = msg_send![host, bounds];
+        let glass = AnyClass::get(c"NSGlassEffectView");
+        let class = glass.or_else(|| AnyClass::get(c"NSVisualEffectView"));
+        let Some(class) = class else { return };
+        let backdrop: Allocated<AnyObject> = msg_send![class, alloc];
+        let backdrop: Option<Retained<AnyObject>> = msg_send![backdrop, initWithFrame: frame];
+        let Some(backdrop) = backdrop else { return };
+        if glass.is_some() {
+            let _: () = msg_send![&*backdrop, setCornerRadius: 0f64];
+        } else {
+            // The popover material, as `install` uses.
+            let _: () = msg_send![&*backdrop, setMaterial: 6isize];
+            let _: () = msg_send![&*backdrop, setState: 1isize];
+            let _: () = msg_send![&*backdrop, setBlendingMode: 0isize];
+        }
+        let _: () = msg_send![&*backdrop, setWantsLayer: true];
+        let _: () = msg_send![host, addSubview: &*backdrop, positioned: -1isize, relativeTo: view];
+        let shape = move |frame: NSRect| {
+            // AppKit's y runs upwards: the tip is at the top for an arrow that points up.
+            let height = frame.size.height;
+            let (base, tip) = if up {
+                (lap, height - margin)
+            } else {
+                (height - lap, margin)
+            };
+            let (left, right) = (margin, frame.size.width - margin);
+            let path: *mut AnyObject = msg_send![class!(NSBezierPath), bezierPath];
+            let _: () = msg_send![path, moveToPoint: NSPoint::new(left, base)];
+            let _: () = msg_send![path, lineToPoint: NSPoint::new(frame.size.width / 2., tip)];
+            let _: () = msg_send![path, lineToPoint: NSPoint::new(right, base)];
+            let _: () = msg_send![path, closePath];
+            let cg: *const CGPath = msg_send![path, CGPath];
+            let mask: Retained<AnyObject> = msg_send![class!(CAShapeLayer), new];
+            let _: () = msg_send![&*mask, setPath: cg];
+            mask
+        };
+        let fit = move |frame: NSRect| {
+            let _: () = msg_send![&*backdrop, setFrame: frame];
+            let layer: *mut AnyObject = msg_send![&*backdrop, layer];
+            if !layer.is_null() {
+                let mask = shape(frame);
+                let _: () = msg_send![layer, setMask: &*mask];
+            }
+        };
+        fit(frame);
+        // As in `install`: fitted again once the window has its final size.
+        window.on_next_frame(move |_, _| {
+            // SAFETY: as above; the host view outlives the window's first frame.
+            let frame: NSRect = msg_send![host, bounds];
+            fit(frame);
+        });
+    }
+}
+
 /// The `AppKit` window a GPUI window is, as a number that can be handed to `adopt`.
 #[cfg(target_os = "macos")]
 pub fn native_window(window: &Window) -> Option<usize> {
