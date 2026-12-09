@@ -66,16 +66,33 @@ jobs:
           PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
         run: |
           keychain="$RUNNER_TEMP/signing.keychain-db"
+          p12="$RUNNER_TEMP/signing.p12"
           secret="$(openssl rand -hex 16)"
-          printf %s "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          printf %s "$P12" | base64 --decode > "$p12"
           security create-keychain -p "$secret" "$keychain"
           security set-keychain-settings "$keychain"
           security unlock-keychain -p "$secret" "$keychain"
-          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign >/dev/null
+          # codesign looks for the key through the search list as well as --keychain.
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          load() { security import "$1" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign >/dev/null; }
+          found() { security find-identity -p codesigning "$keychain" | awk '/"Papamo Software pAutofill"/ {print $2; exit}'; }
+          load "$p12" || true
+          if [ -z "$(found)" ]; then
+            # An older macOS may not read the key from a file packed by OpenSSL 3: repack it the
+            # old way and import again.
+            ossl="$(brew --prefix openssl@3)/bin/openssl"
+            "$ossl" pkcs12 -in "$p12" -passin env:PASSWORD -nodes -out "$RUNNER_TEMP/signing.pem"
+            "$ossl" pkcs12 -export -legacy -in "$RUNNER_TEMP/signing.pem" -passout env:PASSWORD -out "$p12"
+            rm "$RUNNER_TEMP/signing.pem"
+            load "$p12"
+          fi
+          rm "$p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$secret" "$keychain" >/dev/null
-          rm "$RUNNER_TEMP/signing.p12"
+          security find-identity -p codesigning "$keychain"
+          identity="$(found)"
+          [ -n "$identity" ] || { echo "The signing certificate has no usable key." >&2; exit 1; }
           echo "PAUTOFILL_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-          echo "PAUTOFILL_SIGN_IDENTITY=Papamo Software pAutofill" >> "$GITHUB_ENV"
+          echo "PAUTOFILL_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       # bundle.sh takes the Apple silicon build from target/release and joins the Intel one.
       - run: |
           mkdir -p target/release
@@ -83,7 +100,7 @@ jobs:
           desktop/packaging/macos/bundle.sh release
           archs="$(lipo -archs target/release/pAutofill.app/Contents/MacOS/pautofill)"; echo "$archs"
           case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) exit 1 ;; esac
-          codesign -d -r- target/release/pAutofill.app 2>&1 | grep -q 'certificate root = H"' 
+          codesign -d -r- target/release/pAutofill.app 2>&1 | grep -E 'certificate (root|leaf) = H"'
       # hdiutil is sometimes busy on hosted runners; try a few times.
       - run: |
           for try in 1 2 3; do
