@@ -1,8 +1,8 @@
-# Build pAutofill 0.9.0 for Firefox
+# Build pAutofill 0.9.1 for Firefox
 
 ## Environment
 
-Build on macOS or Linux with Python 3.8 or newer and its standard library, including zlib. The submitted package was built on macOS with Python 3.9.6. No Node.js, npm, Bun, browser, account, or network access is required to run the build.
+Build on macOS, Linux or Windows with Python 3.8 or newer and its standard library, including zlib. The submitted package was built on Windows with Python 3.13. No Node.js, npm, Bun, browser, account, or network access is required to run the build.
 
 ## Steps
 
@@ -17,4 +17,4 @@ The extension directory contains the first-party JavaScript, HTML, CSS, artwork 
 
 ## Network access
 
-The add-on talks to Papamo services over HTTPS, to self-hosted pVault servers the user enters, and on this computer only to `http://127.0.0.1`: port 47832 for the pVault desktop app and, new in 0.9.0, port 47835 for the optional pAutofill desktop app (`extension/bridge.js`). Both are covered by the existing `http://127.0.0.1/*` host permission; no permission was added. The pAutofill app link starts only after the user chooses Connect desktop app in Settings and approves it in the app.
+The add-on talks to Papamo services over HTTPS, to self-hosted pVault servers the user enters, and on this computer only to `http://127.0.0.1`: port 47832 for the pVault desktop app and, new in 0.9.0, port 47835 for the optional pAutofill desktop app (`extension/bridge.js`). Both are covered by the existing `http://127.0.0.1/*` host permission; no permission was added. The pAutofill app link starts only after the user chooses Connect desktop app in Settings and approves it in the app. New in 0.9.1, a self-hosted pVault server the user connected also keeps their authenticators: the add-on sends them to that server's `/authenticator-vault`, each one encrypted on the device first (`extension/vault.js`). This uses the host permission the user already granted for that server.
