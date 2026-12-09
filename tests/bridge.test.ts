@@ -157,7 +157,7 @@ test("session plans restore only valid, matching parts and never replace a sign-
   expect(plan({}, {pair: hostedPair("42", {subject: ""}), account: null}, now).restore).toEqual({});
   expect(plan({}, {pair: hostedPair("7"), account: account("42")}, now).restore).toEqual({account: account("42")});
   expect(plan({}, {pair: null, account: account("42", {token: "A".repeat(64)})}, now).restore).toEqual({});
-  // A local pSMS on this computer has no subject and is fine.
+  // A local pVault on this computer has no subject and is fine.
   const localPair = {key: "k".repeat(32), token: "c".repeat(64), server: "http://127.0.0.1:47832/v1"};
   expect(plan({account: account()}, {pair: localPair, account: account()}, now).restore).toEqual({pair: localPair});
   // Extra fields are dropped.

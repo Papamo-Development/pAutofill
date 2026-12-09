@@ -73,11 +73,11 @@ async function suggest(sender, offer) {
   return {...options[0],alternatives:options.slice(1)};
 }
 async function linkedAuthenticators(origin) {
-  const {autofillAccount}=await api.storage.session.get("autofillAccount");
-  if(!autofillAccount || autofillAccount.expires<=Date.now())return [];
+  const {owner}=await authenticator.owner();
+  if(!owner)return [];
   // Only linked entries are offered on a page; the ones used here before come first.
-  const linked=(await authenticator.list(autofillAccount.subject)).filter(entry=>entry.sites.includes(origin));
-  const usage=await totpUsage.load(autofillAccount.subject).catch(()=>({}));
+  const linked=(await authenticator.list(owner)).filter(entry=>entry.sites.includes(origin));
+  const usage=await totpUsage.load(owner).catch(()=>({}));
   return totpUsage.orderEntries(usage,origin,linked,linked.map(entry=>entry.id));
 }
 api.runtime.onMessage.addListener((msg,sender,respond)=>{
@@ -221,7 +221,7 @@ api.tabs.onUpdated.addListener(async (id, change, tab) => {
   finally { connecting.delete(id); }
 });
 
-// pSMS on this computer: ask the app, which shows Allow / Don't allow, then collect the grant.
+// pVault on this computer: ask the app, which shows Allow / Don't allow, then collect the grant.
 const localApi = "http://127.0.0.1:47832/v1";
 api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== "psms:local-connect" || sender.url !== api.runtime.getURL("popup.html")) return false;
@@ -281,7 +281,7 @@ api.alarms.onAlarm.addListener(alarm=>{
 });
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(msg?.type!=="vault:sync" || sender.id!==api.runtime.id || sender.url!==api.runtime.getURL("popup.html"))return false;
-  const done=authVault.synchronize(msg.enable===true);
+  const done=authVault.synchronize();
   done.then(message=>reply({message}),
     ()=>reply({message:"Sync unavailable. Your authenticators are still on this device."}));
   void done.catch(()=>{}).finally(syncBridge);

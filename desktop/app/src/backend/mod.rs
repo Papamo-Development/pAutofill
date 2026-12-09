@@ -76,7 +76,7 @@ pub enum Event {
 /// Where a one-time code came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodeSource {
-    /// A text message through pSMS.
+    /// A text message through pVault.
     Sms,
     /// An email through the pAutofill receiver.
     Email,
@@ -123,16 +123,16 @@ pub struct AccountInfo {
 /// Text message codes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum SmsState {
-    /// No pSMS inbox: sign in with Papamo or connect a self-hosted pSMS.
+    /// No pVault inbox: sign in with Papamo or connect a self-hosted pVault.
     #[default]
     NotConnected,
     /// Signed in, but the archive needs the recovery words or kit to open messages.
     Locked,
     /// Messages can be opened.
     Ready {
-        /// The pSMS server.
+        /// The pVault server.
         server: String,
-        /// True for a self-hosted pSMS rather than papamo.dev.
+        /// True for a self-hosted pVault rather than papamo.dev.
         self_hosted: bool,
         /// True while the arrival stream is open.
         live: bool,
@@ -207,8 +207,9 @@ pub struct Counts {
     /// Email codes held now.
     pub email_codes: usize,
     pub authenticators: usize,
-    /// The plan's authenticator limit (5 on Free, 5,000 on Plus).
-    pub authenticator_limit: usize,
+    /// The plan's authenticator limit (5 on Free, 5,000 on Plus) while a Papamo account is
+    /// signed in. None for a self-hosted setup, whose entries stay on this computer.
+    pub authenticator_limit: Option<usize>,
     pub browsers: usize,
     pub requests: usize,
 }
@@ -765,7 +766,7 @@ impl Backend {
                     sms_codes: s.sms_codes.len(),
                     email_codes: s.email_codes.len(),
                     authenticators: s.rows.len(),
-                    authenticator_limit: totp::item_limit(login.plus(now)),
+                    authenticator_limit: state::entry_limit(login, now),
                     browsers: browsers.len(),
                     requests: requests.len(),
                 },
@@ -816,18 +817,29 @@ impl Backend {
         if let Some(title) = title {
             title.clone_into(&mut entry.name);
         }
-        let row = Row {
-            id: entry.id.clone(),
-            uri: totp::to_uri(&entry),
-            sites: Vec::new(),
-        };
+        let id = entry.id.clone();
+        self.add_entries(std::slice::from_ref(&entry))?;
+        Ok(id)
+    }
+
+    /// Adds entries together, or none of them when they would go over the plan's limit.
+    pub fn add_entries(&self, entries: &[totp::Entry]) -> Result<(), String> {
+        let rows: Vec<Row> = entries
+            .iter()
+            .map(|entry| Row {
+                id: entry.id.clone(),
+                uri: totp::to_uri(entry),
+                sites: entry.sites.clone(),
+            })
+            .collect();
         self.shared.change_rows(|s| {
-            let limit = totp::item_limit(s.login.plus(now_ms()));
-            if s.rows.len() >= limit {
+            if let Some(limit) = state::entry_limit(&s.login, now_ms())
+                && s.rows.len() + rows.len() > limit
+            {
                 return Err(totp::limit_message(limit).to_owned());
             }
-            s.rows.push(row);
-            Ok(entry.id.clone())
+            s.rows.extend(rows);
+            Ok(())
         })
     }
 
@@ -947,13 +959,13 @@ impl Backend {
         }
     }
 
-    /// Unlocks the pSMS archive with the 12 recovery words (or the 32-character key).
+    /// Unlocks the pVault archive with the 12 recovery words (or the 32-character key).
     pub fn unlock_with_words(&self, words: &str) -> Result<(), String> {
         let key = recovery::key_from_words(words)?;
         self.unlock_with_key(&key)
     }
 
-    /// Unlocks the pSMS archive with the recovery kit PDF, or a text file with the words.
+    /// Unlocks the pVault archive with the recovery kit PDF, or a text file with the words.
     pub fn unlock_with_kit(&self, path: &Path) -> Result<(), String> {
         let key = recovery::key_from_file(path)?;
         self.unlock_with_key(&key)
@@ -980,11 +992,14 @@ impl Backend {
         })
     }
 
-    /// Connects a self-hosted pSMS: its server address, the 64-hex browser token and the
-    /// 32-character archive key, as the extension's popup takes them.
+    /// Connects a self-hosted pVault: its server address, the 64-hex browser token, and the
+    /// 12-word recovery phrase or the 32-character original key, as the extension's popup takes
+    /// them.
     pub fn connect_self_hosted(&self, server: &str, token: &str, key: &str) -> Result<(), String> {
+        let key = recovery::key_from_words(key.trim())
+            .map_err(|_| "Enter your 12-word backup or original key.".to_owned())?;
         let pair = Pair {
-            key: key.trim().to_owned(),
+            key: key.as_str().to_owned(),
             token: token.trim().to_ascii_lowercase(),
             server: server.trim().trim_end_matches('/').to_owned(),
             username: None,
@@ -995,7 +1010,7 @@ impl Backend {
             return Err("Enter an HTTPS server address, or HTTP on 127.0.0.1.".to_owned());
         }
         if !is_lower_hex(&pair.token, 64) {
-            return Err("Enter the 64-character browser token from pSMS.".to_owned());
+            return Err("Enter the 64-character browser token from pVault.".to_owned());
         }
         if !valid_pair(&pair) {
             return Err("Enter the 32-character archive key.".to_owned());
@@ -1259,17 +1274,39 @@ mod tests {
     #[test]
     fn entries_follow_the_plan_limits() {
         let (app, _) = backend(|_| {});
-        for i in 0..5 {
+        // Self-hosted, or nothing set up: no cloud vault, so no limit.
+        for i in 0..6 {
             app.add_entry(KEY, Some(&format!("n{i}"))).unwrap();
         }
+        assert_eq!(app.snapshot().counts.authenticator_limit, None);
+        let sixth = app.snapshot().authenticators[5].id.clone();
+        assert!(app.remove_entry(&sixth));
+        app.shared()
+            .test_change_login(|s| s.login.account = Some(account("42", false)));
         assert_eq!(
             app.add_entry(KEY, Some("six")).unwrap_err(),
             totp::message::FREE_LIMIT
         );
+        let batch = |n: usize| {
+            (0..n)
+                .map(|i| totp::parse_input(KEY, &format!("b{i}")).unwrap())
+                .collect::<Vec<_>>()
+        };
         app.shared()
             .test_change_login(|s| s.login.account = Some(account("42", true)));
+        app.add_entries(&batch(4994)).unwrap();
+        assert_eq!(
+            app.add_entries(&batch(2)).unwrap_err(),
+            totp::message::PLUS_LIMIT
+        );
         app.add_entry(KEY, Some("six")).unwrap();
-        assert_eq!(app.snapshot().counts.authenticator_limit, 5000);
+        assert_eq!(app.snapshot().counts.authenticator_limit, Some(5000));
+        app.shared()
+            .change_rows(|s| {
+                s.rows.retain(|r| !r.uri.starts_with("otpauth://totp/b"));
+                Ok::<(), ()>(())
+            })
+            .unwrap();
         assert_eq!(
             app.add_entry("1", Some("x")).unwrap_err(),
             totp::message::BARE_KEY
@@ -1340,6 +1377,15 @@ mod tests {
         assert!(
             app.connect_self_hosted("https://sms.example.com", &token, "short")
                 .is_err()
+        );
+        // The 12-word phrase stands for its original key, as in the popup.
+        let phrase = format!("{}about", "abandon ".repeat(11));
+        app.connect_self_hosted("https://sms.example.com/", &token, &phrase)
+            .unwrap();
+        assert_eq!(
+            app.shared()
+                .with(|s| s.login.pair.as_ref().map(|p| p.key.clone())),
+            Some("0".repeat(32))
         );
         app.connect_self_hosted("https://sms.example.com/", &token, &key)
             .unwrap();

@@ -1,6 +1,6 @@
 # pAutofill
 
-A browser extension for verification codes and other non-password fields. It fills pSMS codes and receives encrypted email codes through site-specific aliases. A Rust service runs the alias API and SMTP receiver in one process.
+A browser extension for verification codes and other non-password fields. It fills pVault codes and receives encrypted email codes through site-specific aliases. A Rust service runs the alias API and SMTP receiver in one process.
 
 ## Release downloads
 
@@ -14,15 +14,15 @@ Run `python3 scripts/package.py` to build Chrome and Firefox ZIPs under `dist/`.
 
 For an existing unpacked Chrome install, replace the files **in the original installation directory** and reload the extension in chrome://extensions. Loading the new repository directory as a second extension gives it a different identity. The server selection and per-site preferences live in local extension storage. The token and recovery key live in session storage. If the popup asks, reconnect after an update or browser restart.
 
-Open the popup and connect to local pSMS, sign in to a hosted Papamo inbox, or enter a self-hosted pSMS API address, browser token and recovery key. A recent code appears beneath a verification field on an enabled HTTPS site. Click to fill. Site-tagged SMS is matched to the exact hostname; untagged candidates show the sender supplied in the message.
+Open the popup and connect to local pVault, sign in to a hosted Papamo inbox, or enter a self-hosted pVault API address, browser token and recovery key. A recent code appears beneath a verification field on an enabled HTTPS site. Click to fill. Site-tagged SMS is matched to the exact hostname; untagged candidates show the sender supplied in the message.
 
 Authenticator suggestions list the entry you last used on that site first, then entries linked to the site, then the rest by recent use. Only linked entries are offered on a page. Usage is kept per account in local extension storage (`totpUsage:<subject>`, at most 200 sites and 20 entries each) and is not synced.
 
 ### Desktop app (optional)
 
-When the pAutofill desktop app runs on the same computer, Settings shows **Connect desktop app**. Choose it and click Allow in the app. The extension then talks to the app at `http://127.0.0.1:47835` with a bridge token kept in local extension storage: it shares its Papamo sign-in and pSMS pairing with the app, takes them back from the app after a browser restart instead of asking for the recovery kit (never replacing a sign-in of a different account), keeps export-enabled authenticators in step both ways with the vault's three-way merge, and offers email codes the app receives without the setup tab open. **Disconnect desktop app** forgets the token. Without the app, nothing changes. `bun tests/mock-bridge.ts` runs a stand-in for the app's listener for trying this by hand.
+When the pAutofill desktop app runs on the same computer, Settings shows **Connect desktop app**. Choose it and click Allow in the app. The extension then talks to the app at `http://127.0.0.1:47835` with a bridge token kept in local extension storage: it shares its Papamo sign-in and pVault pairing with the app, takes them back from the app after a browser restart instead of asking for the recovery kit (never replacing a sign-in of a different account), keeps export-enabled authenticators in step both ways with the vault's three-way merge, and offers email codes the app receives without the setup tab open. **Disconnect desktop app** forgets the token. Without the app, nothing changes. `bun tests/mock-bridge.ts` runs a stand-in for the app's listener for trying this by hand.
 
-The extension's historical commits were extracted from keenplify/psms through source revision b0700da10f7ee46e9d65d46f2205c61353db1b97. Make new extension changes here. The existing pSMS release checkout still packages its historical snapshot. Keep distributing existing release assets until this repository has a published replacement.
+The extension's historical commits were extracted from keenplify/psms through source revision b0700da10f7ee46e9d65d46f2205c61353db1b97. Make new extension changes here. The existing pVault release checkout still packages its historical snapshot. Keep distributing existing release assets until this repository has a published replacement.
 
 ## Receiver setup
 
@@ -34,12 +34,12 @@ The NA deployment builds with `--features hosted` for Papamo account exchange, i
 
 ## Set up SMS and email
 
-1. Open **Open pAutofill setup** and continue with your Papamo account. The same login works for pSMS and email.
-2. Connect your pSMS inbox. Unlock it with your recovery kit if requested. The wizard validates that SMS and email belong to the same account.
+1. Open **Open pAutofill setup** and continue with your Papamo account. The same login works for pVault and email.
+2. Connect your pVault inbox. Unlock it with your recovery kit if requested. The wizard validates that SMS and email belong to the same account.
 3. Copy the account alias. Keep the setup tab open and use the alias directly or add it in Gmail forwarding settings. Review the confirmation on Google and select the verification messages to forward with a filter.
 4. Finish setup. Click the email suggestion displaying the destination website to fill the field. The code stays in extension memory until you accept the suggestion.
 
-The website verifies the Papamo session before a server-to-server exchange issues a 24-hour email grant for the same account on any browser. For NA, derive the account exchange credential with HMAC-SHA256 using the existing hosted pSMS identity exchange key and the message `pautofill-account-exchange-v1`. Store its hexadecimal result in the protected account-key credential file. Earlier per-site credentials and self-hosted endpoints continue working.
+The website verifies the Papamo session before a server-to-server exchange issues a 24-hour email grant for the same account on any browser. For NA, derive the account exchange credential with HMAC-SHA256 using the existing hosted pVault identity exchange key and the message `pautofill-account-exchange-v1`. Store its hexadecimal result in the protected account-key credential file. Earlier per-site credentials and self-hosted endpoints continue working.
 
 ## Delivery and retention
 
@@ -49,12 +49,12 @@ SQLite holds only owner credential digests, IDs, origins and alias addresses. Du
 
 ## Checks
 
-Run `cargo test --locked --manifest-path receiver/Cargo.toml --features hosted` for the receiver, `bun test` for extension tests and `python3 scripts/package.py` for browser packages. Build the hosted debug binary and run `python3 receiver/tests/smoke.py receiver/target/debug/pautofill-receiver` for the SMTP-to-browser integration check. The repository inherits the pSMS AGPL license and retains the bundled wordlist's license.
+Run `cargo test --locked --manifest-path receiver/Cargo.toml --features hosted` for the receiver, `bun test` for extension tests and `python3 scripts/package.py` for browser packages. Build the hosted debug binary and run `python3 receiver/tests/smoke.py receiver/target/debug/pautofill-receiver` for the SMTP-to-browser integration check. The repository inherits the pVault AGPL license and retains the bundled wordlist's license.
 
 Hosted onboarding requires a sample email after the Gmail setup step. Configure the receiver with a Resend sending key in `RESEND_API_KEY` authorized for `autofill-test@papamo.dev`. Set the user's Gmail filter to include that sender. The recipient address goes to Resend for delivery and is not written to the alias database. The server keeps a five-minute challenge in memory and validates a receipt delivered only over the account alias stream. Clicking the sample field's autofill suggestion completes setup.
 
 ### Authenticator sync
 
-Free accounts can store and sync up to 5 authenticators. Papamo Plus accounts can store and sync up to 5,000. Enable encrypted sync in extension Settings on each browser. Connect the same personal pSMS inbox and unlock it through the existing recovery PDF or phrase flow. The extension derives a separate AES-GCM key from that archive key using HKDF; the vault service receives an encrypted snapshot and revision. Keep the original recovery kit. A different kit cannot unlock an existing backup.
+Free accounts can store and sync up to 5 authenticators. Papamo Plus accounts can store and sync up to 5,000. Enable encrypted sync in extension Settings on each browser. Connect the same personal pVault inbox and unlock it through the existing recovery PDF or phrase flow. The extension derives a separate AES-GCM key from that archive key using HKDF; the vault service receives an encrypted snapshot and revision. Keep the original recovery kit. A different kit cannot unlock an existing backup.
 
 Only export-enabled authenticators participate. Older non-exportable keys must be reimported from their original setup material to opt in. Edits and removals sync on changes and every five minutes while the extension is running and signed in. Pausing stops sync for that browser. Offline edits merge on reconnection; concurrent different edits of the same account retain both versions.

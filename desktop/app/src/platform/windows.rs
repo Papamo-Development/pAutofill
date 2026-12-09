@@ -1,0 +1,505 @@
+//! Windows: codes are typed with `SendInput`, and the text cursor is found through whichever
+//! of the system caret, UI Automation and MSAA the app in front answers.
+pub mod tray;
+
+use std::time::Duration;
+use windows::Win32::{
+    Foundation::{CloseHandle, HWND, POINT},
+    Graphics::{
+        Dwm::DwmGetColorizationColor,
+        Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint},
+    },
+    System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    },
+    UI::{
+        HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+        Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+            KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY,
+        },
+        WindowsAndMessaging::{
+            GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+        },
+    },
+};
+
+/// Windows lets any app type into another without asking.
+pub fn can_type() -> bool {
+    true
+}
+
+/// Nothing to ask for on Windows.
+pub fn request_typing_permission() {}
+
+/// Types text into the app in front, one character at a time.
+pub fn type_text(text: &str) {
+    for unit in text.encode_utf16() {
+        let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(0),
+                    wScan: unit,
+                    dwFlags: KEYEVENTF_UNICODE | flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let keys = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+        // SAFETY: the array holds two fully initialised keyboard inputs of the size given.
+        unsafe { SendInput(&keys, size_of::<INPUT>() as i32) };
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+/// A rectangle on screen in the toolkit's points: pixels divided by the scale of the display
+/// it is on.
+#[derive(Clone, Copy, Debug)]
+pub struct ScreenRect {
+    pub x: f64,
+    pub y: f64,
+    /// Zero when only the text cursor is known.
+    #[allow(dead_code)]
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A rectangle on screen in pixels, as Windows reports it to a DPI-aware app.
+#[derive(Clone, Copy, Debug)]
+struct PixelRect {
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+
+impl PixelRect {
+    fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.left - 2.
+            && x <= self.left + self.width + 2.
+            && y >= self.top - 2.
+            && y <= self.top + self.height + 2.
+    }
+    fn in_points(self) -> ScreenRect {
+        let at = POINT {
+            x: self.left as i32,
+            y: self.top as i32,
+        };
+        let (mut dpi, mut vertical) = (96_u32, 96_u32);
+        // SAFETY: both calls take plain values and valid places for their results; a failed
+        // lookup leaves the standard 96 dots per inch in place.
+        unsafe {
+            let monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut vertical);
+        }
+        let scale = f64::from(dpi.max(1)) / 96.;
+        ScreenRect {
+            x: self.left / scale,
+            y: self.top / scale,
+            width: self.width / scale,
+            height: self.height / scale,
+        }
+    }
+}
+
+mod caret {
+    use super::PixelRect;
+    use std::{ffi::c_void, time::Duration};
+    use windows::{
+        Win32::{
+            Foundation::{HWND, POINT},
+            Graphics::Gdi::ClientToScreen,
+            System::{
+                Com::{
+                    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+                    CoUninitialize, SAFEARRAY,
+                },
+                Ole::{SafeArrayAccessData, SafeArrayDestroy, SafeArrayUnaccessData},
+                Variant::VARIANT,
+            },
+            UI::{
+                Accessibility::{
+                    AccessibleObjectFromWindow, CUIAutomation, IAccessible, IUIAutomation,
+                    IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextPattern2,
+                    IUIAutomationTextRange, TextPatternRangeEndpoint_Start, TextUnit_Character,
+                    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+                    UIA_TextPattern2Id, UIA_TextPatternId,
+                },
+                WindowsAndMessaging::{
+                    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+                    OBJID_CARET,
+                },
+            },
+        },
+        core::{BOOL, Interface as _},
+    };
+
+    /// COM on this thread, for as long as the value lives.
+    struct Com;
+    impl Com {
+        fn start() -> Option<Self> {
+            // SAFETY: plain initialisation of a thread nothing else has set up; it is undone
+            // in `drop` only when it succeeded.
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+                .is_ok()
+                .then_some(Self)
+        }
+    }
+    impl Drop for Com {
+        fn drop(&mut self) {
+            // SAFETY: pairs with the successful CoInitializeEx in `start`.
+            unsafe { CoUninitialize() };
+        }
+    }
+
+    /// Where the text cursor of the focused field is, or failing that the field itself.
+    pub fn find() -> Option<PixelRect> {
+        // SAFETY: takes no arguments; the answer may be null.
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_invalid() {
+            return None;
+        }
+        let mut gui = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the window handle is only looked up, and `gui` is a valid structure with
+        // its size filled in.
+        let known = unsafe {
+            let thread = GetWindowThreadProcessId(window, None);
+            GetGUIThreadInfo(thread, &raw mut gui).is_ok()
+        };
+        // Apps built on the system's own text boxes keep a system caret, which costs nothing
+        // to read.
+        if known && let Some(caret) = system_caret(&gui) {
+            return Some(caret);
+        }
+        let focus = if known && !gui.hwndFocus.is_invalid() {
+            gui.hwndFocus
+        } else {
+            window
+        };
+        let _com = Com::start()?;
+        for attempt in 0..2 {
+            let (caret, field) = automation().unwrap_or_default();
+            let inside = |caret: &PixelRect| {
+                // Some apps report a stale cursor somewhere outside the field.
+                field.is_none_or(|(frame, _)| {
+                    frame.contains(caret.left, caret.top + caret.height / 2.)
+                })
+            };
+            if let Some(caret) = caret.filter(inside) {
+                return Some(caret);
+            }
+            if let Some(caret) = accessible_caret(focus).filter(inside) {
+                return Some(caret);
+            }
+            // A whole page or document rather than a field says nothing about where to point.
+            if let Some((frame, true)) = field
+                && frame.height > 0.
+                && frame.height <= 240.
+            {
+                return Some(frame);
+            }
+            // Chromium and Electron apps build their accessibility tree only once asked. The
+            // lookups above asked; give the app a moment and look again.
+            if attempt == 0 {
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+        None
+    }
+
+    fn system_caret(gui: &GUITHREADINFO) -> Option<PixelRect> {
+        let caret = gui.rcCaret;
+        if gui.hwndCaret.is_invalid() || caret.bottom <= caret.top {
+            return None;
+        }
+        let mut corner = POINT {
+            x: caret.left,
+            y: caret.top,
+        };
+        // SAFETY: the window is only used to translate the point, which is a valid place.
+        unsafe { ClientToScreen(gui.hwndCaret, &raw mut corner) }
+            .as_bool()
+            .then(|| PixelRect {
+                left: f64::from(corner.x),
+                top: f64::from(corner.y),
+                width: 0.,
+                height: f64::from(caret.bottom - caret.top),
+            })
+    }
+
+    /// The caret as MSAA reports it, which browsers answer for their pages.
+    fn accessible_caret(window: HWND) -> Option<PixelRect> {
+        let mut caret: Option<IAccessible> = None;
+        // SAFETY: `caret` is a valid place for an interface pointer of the type named by the
+        // identifier passed with it.
+        unsafe {
+            AccessibleObjectFromWindow(
+                window,
+                OBJID_CARET.0 as u32,
+                &IAccessible::IID,
+                (&raw mut caret).cast::<*mut c_void>(),
+            )
+        }
+        .ok()?;
+        let caret = caret?;
+        let (mut left, mut top, mut width, mut height) = (0, 0, 0, 0);
+        // SAFETY: the four places are valid, and child 0 is the object itself.
+        unsafe {
+            caret.accLocation(
+                &raw mut left,
+                &raw mut top,
+                &raw mut width,
+                &raw mut height,
+                &VARIANT::from(0_i32),
+            )
+        }
+        .ok()?;
+        // An empty rectangle at the origin is how apps say they cannot tell.
+        (height > 0 && (left != 0 || top != 0)).then(|| PixelRect {
+            left: f64::from(left),
+            top: f64::from(top),
+            width: 0.,
+            height: f64::from(height),
+        })
+    }
+
+    /// From UI Automation: the text cursor of the focused element, and the element's own
+    /// frame with whether it is a field text goes into.
+    #[allow(clippy::type_complexity)]
+    fn automation() -> Option<(Option<PixelRect>, Option<(PixelRect, bool)>)> {
+        // SAFETY: COM is running on this thread, and every call below is a documented method
+        // on a live interface.
+        unsafe {
+            let automation: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let element = automation.GetFocusedElement().ok()?;
+            let kind = element.CurrentControlType().ok()?;
+            let page = kind == UIA_DocumentControlTypeId;
+            let field = kind == UIA_EditControlTypeId || kind == UIA_ComboBoxControlTypeId;
+            let frame = element.CurrentBoundingRectangle().ok().map(|rect| {
+                let frame = PixelRect {
+                    left: f64::from(rect.left),
+                    top: f64::from(rect.top),
+                    width: f64::from(rect.right - rect.left),
+                    height: f64::from(rect.bottom - rect.top),
+                };
+                (frame, field)
+            });
+            // Only something text goes into counts; a focused button or list is not a place
+            // to point.
+            let caret = (page || field)
+                .then(|| caret_range(&element))
+                .flatten()
+                .and_then(|range| range_rect(&range));
+            Some((caret, frame.filter(|_| page || field)))
+        }
+    }
+
+    /// The range the text cursor is at: a collapsed one, or the selection.
+    unsafe fn caret_range(element: &IUIAutomationElement) -> Option<IUIAutomationTextRange> {
+        // SAFETY: the caller holds a live element on a thread with COM running.
+        unsafe {
+            if let Ok(text) =
+                element.GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id)
+            {
+                let mut active = BOOL::default();
+                if let Ok(range) = text.GetCaretRange(&raw mut active) {
+                    return Some(range);
+                }
+            }
+            let text = element
+                .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                .ok()?;
+            text.GetSelection().ok()?.GetElement(0).ok()
+        }
+    }
+
+    /// Where a range starts on screen.
+    unsafe fn range_rect(range: &IUIAutomationTextRange) -> Option<PixelRect> {
+        // SAFETY: the caller holds a live range on a thread with COM running.
+        unsafe {
+            if let Some(rect) = first_rect(range) {
+                return Some(PixelRect { width: 0., ..rect });
+            }
+            // A collapsed range has no rectangle of its own. The character after it starts
+            // where the cursor is; at the end of the text, the one before it ends there.
+            let after = range.Clone().ok()?;
+            after.ExpandToEnclosingUnit(TextUnit_Character).ok()?;
+            if let Some(rect) = first_rect(&after) {
+                return Some(PixelRect { width: 0., ..rect });
+            }
+            let before = range.Clone().ok()?;
+            before
+                .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -1)
+                .ok()?;
+            first_rect(&before).map(|rect| PixelRect {
+                left: rect.left + rect.width,
+                width: 0.,
+                ..rect
+            })
+        }
+    }
+
+    unsafe fn first_rect(range: &IUIAutomationTextRange) -> Option<PixelRect> {
+        // SAFETY: the array is the one UI Automation just handed over: one dimension of
+        // doubles, four to a rectangle. It is read while locked and destroyed once.
+        unsafe {
+            let rects: *mut SAFEARRAY = range.GetBoundingRectangles().ok()?;
+            if rects.is_null() {
+                return None;
+            }
+            let mut data: *mut c_void = std::ptr::null_mut();
+            let mut found = None;
+            if (*rects).rgsabound[0].cElements >= 4
+                && SafeArrayAccessData(rects, &raw mut data).is_ok()
+            {
+                let numbers = std::slice::from_raw_parts(data.cast::<f64>(), 4);
+                found = Some(PixelRect {
+                    left: numbers[0],
+                    top: numbers[1],
+                    width: numbers[2],
+                    height: numbers[3],
+                });
+                let _ = SafeArrayUnaccessData(rects);
+            }
+            let _ = SafeArrayDestroy(rects);
+            found.filter(|rect| rect.height > 0.)
+        }
+    }
+}
+
+/// Where the text cursor of the focused field is, or failing that the field itself. The app
+/// in front has to report it; some do not.
+pub fn focused_field() -> Option<ScreenRect> {
+    // For screenshots: `PAUTOFILL_AT=x,y,height` stands in for the text cursor.
+    if let Ok(at) = std::env::var("PAUTOFILL_AT") {
+        let mut parts = at
+            .split(',')
+            .filter_map(|part| part.trim().parse::<f64>().ok());
+        if let (Some(x), Some(y), Some(height)) = (parts.next(), parts.next(), parts.next()) {
+            return Some(ScreenRect {
+                x,
+                y,
+                width: 0.,
+                height,
+            });
+        }
+    }
+    // The lookup calls into the app in front, which may be slow or hung, so it runs on a
+    // thread of its own and is given up on after a moment.
+    let (sender, found) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(caret::find());
+    });
+    let found = found
+        .recv_timeout(Duration::from_millis(700))
+        .ok()
+        .flatten();
+    if std::env::var_os("PAUTOFILL_DEBUG").is_some() {
+        eprintln!("caret {found:?}");
+    }
+    found.map(PixelRect::in_points)
+}
+
+/// Where the pointer is, for when the focused field cannot be found.
+pub fn pointer() -> Option<ScreenRect> {
+    let mut at = POINT::default();
+    // SAFETY: `at` is a valid place for the position.
+    unsafe { GetCursorPos(&raw mut at) }.ok()?;
+    let at = PixelRect {
+        left: f64::from(at.x),
+        top: f64::from(at.y),
+        width: 0.,
+        height: 0.,
+    };
+    Some(at.in_points())
+}
+
+/// The program in front, by its file name in lower case (`chrome.exe`): the context
+/// authenticator use is remembered under, so each app lists the entries used in it first.
+pub fn frontmost_app() -> Option<String> {
+    let mut path = [0_u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the process handle is opened for reading its name only and closed again, and
+    // the buffer is as long as `length` says.
+    unsafe {
+        let mut process_id = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&raw mut process_id));
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id).ok()?;
+        let named = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(path.as_mut_ptr()),
+            &raw mut length,
+        );
+        let _ = CloseHandle(process);
+        named.ok()?;
+    }
+    let path = String::from_utf16_lossy(&path[..length as usize]);
+    path.rsplit(['\\', '/']).next().map(str::to_lowercase)
+}
+
+/// The window that had the keyboard before the picker took it.
+#[derive(Clone, Copy)]
+pub struct Front(HWND);
+
+pub fn front() -> Front {
+    // SAFETY: takes no arguments; the answer may be null.
+    Front(unsafe { GetForegroundWindow() })
+}
+
+/// Gives the keyboard back before a code is typed. Windows decides for itself which window
+/// comes forward when the picker closes, and it is not always the one the picker was for.
+pub fn refocus(front: Front) {
+    if front.0.is_invalid() {
+        return;
+    }
+    // SAFETY: the handle is only compared and asked forward; a window that has since closed
+    // makes the request fail, which is ignored.
+    unsafe {
+        if GetForegroundWindow() != front.0 {
+            let _ = SetForegroundWindow(front.0);
+        }
+    }
+}
+
+/// The build of Windows that is running: 22000 and later are Windows 11.
+pub fn build() -> u32 {
+    use windows::{
+        Wdk::System::SystemServices::RtlGetVersion,
+        Win32::System::SystemInformation::OSVERSIONINFOW,
+    };
+    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(|| {
+        let mut version = OSVERSIONINFOW {
+            dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `version` is a valid structure with its size filled in.
+        let status = unsafe { RtlGetVersion(&raw mut version) };
+        if status.is_ok() {
+            version.dwBuildNumber
+        } else {
+            0
+        }
+    })
+}
+
+/// The accent colour chosen in Settings → Personalisation, as `0xRRGGBB`.
+pub fn accent() -> u32 {
+    let mut colour = 0_u32;
+    let mut opaque = windows::core::BOOL::default();
+    // SAFETY: both arguments are valid places for the results.
+    let known = unsafe { DwmGetColorizationColor(&raw mut colour, &raw mut opaque) }.is_ok();
+    if known {
+        colour & 0x00ff_ffff
+    } else {
+        0x0000_78d4
+    }
+}

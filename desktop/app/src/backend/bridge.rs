@@ -27,13 +27,13 @@ use pautofill_core::{
         Revision, Session, is_connect_id, is_extension_origin, path,
     },
     session::{Account, Pair},
-    totp, vault,
+    vault,
 };
 use tokio::sync::broadcast;
 
 use super::{
     BrowserKind, Event, MAX_PENDING_ASKS, Shared, digest, hex, now_ms, random,
-    state::{Ask, AskStatus},
+    state::{self, Ask, AskStatus},
     valid_pair,
 };
 
@@ -395,7 +395,7 @@ async fn put_authenticators(
         if revision != s.meta.revision {
             return Err(Refusal::Conflict);
         }
-        if entries.len() > totp::item_limit(s.login.plus(now_ms())) {
+        if state::entry_limit(&s.login, now_ms()).is_some_and(|limit| entries.len() > limit) {
             return Err(Refusal::OverLimit);
         }
         if s.rows == entries {

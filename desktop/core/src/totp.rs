@@ -24,10 +24,11 @@ pub mod message {
     pub const BARE_KEY: &str = "Enter a Base32 setup key using letters A–Z and digits 2–7.";
     pub const SITE_INVALID: &str = "Enter a valid linked site, such as example.com.";
     pub const SITE_HTTPS: &str = "Enter an HTTPS site address.";
+    /// The window links "upgrade your plan" in this message to the plans on papamo.dev.
     pub const FREE_LIMIT: &str =
-        "Free includes 5 authenticators. Remove an item or upgrade to Papamo Plus for 5,000.";
+        "Free includes 5 authenticators. Remove one, or upgrade your plan.";
     pub const PLUS_LIMIT: &str =
-        "Papamo Plus includes 5,000 authenticators. Remove an item before adding more.";
+        "Your plan includes 5,000 authenticators. Remove one before adding more.";
 }
 
 /// Why input was refused.

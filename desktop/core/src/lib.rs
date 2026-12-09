@@ -1,4 +1,4 @@
-//! Logic shared by the pAutofill desktop app: authenticator codes, pSMS and email codes, the
+//! Logic shared by the pAutofill desktop app: authenticator codes, pVault and email codes, the
 //! encrypted authenticator vault, the logins it shares with the browser extension and the
 //! bridge protocol between the two. No user interface and no system-specific calls.
 //!
@@ -14,6 +14,7 @@ mod js;
 pub mod bridge;
 pub mod email;
 pub mod http;
+pub mod import;
 pub mod otp;
 pub mod session;
 pub mod sms;

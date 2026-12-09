@@ -1,5 +1,5 @@
-//! The pSMS archive key from the 12 recovery words or the recovery kit PDF, ported from
-//! `psms/src/recovery.rs` and `psms/src/kit.rs`. Kits from the pSMS app draw uncompressed
+//! The pVault archive key from the 12 recovery words or the recovery kit PDF, ported from
+//! `psms/src/recovery.rs` and `psms/src/kit.rs`. Kits from the pVault app draw uncompressed
 //! `01    word` lines; kits from the hosted inbox draw each number and word separately in zlib
 //! streams. Both give the same 32-character key: the hex of the phrase's 16-byte entropy.
 
@@ -15,7 +15,7 @@ pub const WORDS_INVALID: &str =
 /// Shown for a phrase of another length.
 pub const WORDS_LENGTH: &str = "This archive uses a 12-word recovery phrase.";
 /// Shown when a PDF has no recovery words.
-pub const NOT_A_KIT: &str = "This file doesn't look like a pSMS recovery kit.";
+pub const NOT_A_KIT: &str = "This file doesn't look like a pVault recovery kit.";
 /// Shown when a file cannot be read.
 pub const UNREADABLE: &str = "The file could not be opened.";
 
@@ -227,9 +227,9 @@ mod tests {
     fn reads_kits_from_the_app_and_the_hosted_inbox() {
         let words = Mnemonic::from_entropy(&ENTROPY).unwrap();
 
-        // The pSMS app (pdf-writer) draws "01    word" as literal strings, uncompressed.
+        // The pVault app (pdf-writer) draws "01    word" as literal strings, uncompressed.
         let mut app = b"%PDF-1.7\n5 0 obj\n<< /Length 0 >>\nstream\n".to_vec();
-        app.extend(b"BT /Body 28 Tf 44 783 Td (pSMS) Tj ET\n");
+        app.extend(b"BT /Body 28 Tf 44 783 Td (pVault) Tj ET\n");
         for (i, w) in words.words().enumerate() {
             app.extend(format!("BT /Body 15 Tf 64 461 Td ({:02}    {w}) Tj ET\n", i + 1).bytes());
         }

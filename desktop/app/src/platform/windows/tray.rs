@@ -1,0 +1,234 @@
+//! The pAutofill icon in the notification area, where Windows keeps apps that run in the
+//! background. A click opens Settings; a right click offers Settings and Quit.
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use std::sync::OnceLock;
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+        System::LibraryLoader::{
+            GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+        },
+        UI::{
+            Shell::{
+                NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_SETVERSION,
+                NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
+            },
+            WindowsAndMessaging::{
+                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+                GetCursorPos, GetSystemMetrics, HICON, IDI_APPLICATION, IMAGE_ICON,
+                LR_DEFAULTCOLOR, LR_SHARED, LoadIconW, LoadImageW, MF_SEPARATOR, MF_STRING,
+                RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
+                SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_NONOTIFY,
+                TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE,
+                WM_APP, WM_CONTEXTMENU, WNDCLASSW,
+            },
+        },
+    },
+    core::{PCSTR, PCWSTR, w},
+};
+
+/// What was chosen from the icon.
+#[derive(Clone, Copy)]
+pub enum Chosen {
+    Settings,
+    Quit,
+}
+
+static CHOICES: OnceLock<UnboundedSender<Chosen>> = OnceLock::new();
+/// The message Explorer broadcasts when the taskbar is created again, after it restarts.
+static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
+/// The message the icon's clicks arrive as.
+const NOTICE: u32 = WM_APP + 1;
+const SETTINGS: usize = 1;
+const QUIT: usize = 2;
+/// A press of Space or Enter on the icon, as against a click: `NIN_SELECT` with the key flag.
+const KEY_SELECT: u32 = NIN_SELECT | 1;
+
+/// Puts the icon in the notification area. Must be called on the thread that runs the app's
+/// message loop; what is chosen from the icon arrives on the returned channel.
+pub fn install() -> Option<UnboundedReceiver<Chosen>> {
+    let (sender, choices) = unbounded();
+    CHOICES.set(sender).ok()?;
+    // SAFETY: the class and window are created once, on the calling thread, with a window
+    // procedure that lives as long as the program.
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(on_message),
+            hInstance: module.into(),
+            lpszClassName: w!("pAutofillTray"),
+            ..Default::default()
+        };
+        if RegisterClassW(&raw const class) == 0 {
+            return None;
+        }
+        let _ = TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
+        // Never shown: it only receives the icon's messages.
+        let window = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("pAutofillTray"),
+            w!("pAutofill"),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(module.into()),
+            None,
+        )
+        .ok()?;
+        dark_menus();
+        // At sign-in the taskbar may not be there yet; the icon is added when it announces
+        // itself.
+        add(window);
+    }
+    Some(choices)
+}
+
+fn send(chosen: Chosen) {
+    if let Some(choices) = CHOICES.get() {
+        let _ = choices.unbounded_send(chosen);
+    }
+}
+
+fn describe(window: HWND) -> NOTIFYICONDATAW {
+    let mut icon = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: window,
+        uID: 1,
+        uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP,
+        uCallbackMessage: NOTICE,
+        ..Default::default()
+    };
+    icon.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+    for (place, unit) in icon.szTip.iter_mut().zip("pAutofill".encode_utf16()) {
+        *place = unit;
+    }
+    // SAFETY: resource 1 is the app icon the build puts in the program; a shared icon is
+    // owned by the system and needs no freeing.
+    unsafe {
+        let own = GetModuleHandleW(None).ok().and_then(|module| {
+            LoadImageW(
+                Some(module.into()),
+                PCWSTR(std::ptr::without_provenance(1)),
+                IMAGE_ICON,
+                GetSystemMetrics(SM_CXSMICON),
+                GetSystemMetrics(SM_CYSMICON),
+                LR_DEFAULTCOLOR | LR_SHARED,
+            )
+            .ok()
+        });
+        icon.hIcon = match own {
+            Some(handle) => HICON(handle.0),
+            None => LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+        };
+    }
+    icon
+}
+
+fn add(window: HWND) {
+    let icon = describe(window);
+    // SAFETY: `icon` is fully initialised with its size filled in.
+    unsafe {
+        if Shell_NotifyIconW(NIM_ADD, &raw const icon).as_bool() {
+            let _ = Shell_NotifyIconW(NIM_SETVERSION, &raw const icon);
+        }
+    }
+}
+
+fn remove(window: HWND) {
+    let icon = describe(window);
+    // SAFETY: as in `add`.
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_DELETE, &raw const icon);
+    }
+}
+
+/// Shows the icon's menu at the pointer and acts on what is chosen.
+fn menu(window: HWND) {
+    // SAFETY: the menu is created, shown and destroyed here, on the window's own thread.
+    let chosen = unsafe {
+        let Ok(menu) = CreatePopupMenu() else {
+            return;
+        };
+        let _ = AppendMenuW(menu, MF_STRING, SETTINGS, w!("Settings"));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, QUIT, w!("Quit pAutofill"));
+        let _ = SetMenuDefaultItem(menu, SETTINGS as u32, 0);
+        let mut at = POINT::default();
+        let _ = GetCursorPos(&raw mut at);
+        // A menu closes on a click elsewhere only if its window is the one in front.
+        let _ = SetForegroundWindow(window);
+        let chosen = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+            at.x,
+            at.y,
+            None,
+            window,
+            None,
+        );
+        let _ = DestroyMenu(menu);
+        chosen.0 as usize
+    };
+    match chosen {
+        SETTINGS => send(Chosen::Settings),
+        QUIT => {
+            remove(window);
+            send(Chosen::Quit);
+        }
+        _ => {}
+    }
+}
+
+/// Lets the icon's menu follow the system's dark mode, as Explorer's own menus do. Windows
+/// has no documented switch for this; these are the two entries of the theme library that
+/// its own apps use, present since Windows 10 version 1903.
+fn dark_menus() {
+    if super::build() < 18362 {
+        return;
+    }
+    // SAFETY: both entries exist with these signatures on the builds checked for above, and
+    // the library stays loaded for the life of the program.
+    unsafe {
+        let Ok(theme) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
+        else {
+            return;
+        };
+        // 135: SetPreferredAppMode, with 1 for "follow the system".
+        if let Some(entry) = GetProcAddress(theme, PCSTR(std::ptr::without_provenance(135))) {
+            let set_mode: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(entry);
+            set_mode(1);
+        }
+        // 136: FlushMenuThemes.
+        if let Some(entry) = GetProcAddress(theme, PCSTR(std::ptr::without_provenance(136))) {
+            let flush: unsafe extern "system" fn() = std::mem::transmute(entry);
+            flush();
+        }
+    }
+}
+
+unsafe extern "system" fn on_message(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == NOTICE {
+        // With version 4 of the icon interface the event is the low word.
+        match (lparam.0 as u32) & 0xffff {
+            NIN_SELECT | KEY_SELECT => send(Chosen::Settings),
+            WM_CONTEXTMENU => menu(window),
+            _ => {}
+        }
+        return LRESULT(0);
+    }
+    if TASKBAR_CREATED.get() == Some(&message) {
+        add(window);
+        return LRESULT(0);
+    }
+    // SAFETY: passes on exactly what this procedure was called with.
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}

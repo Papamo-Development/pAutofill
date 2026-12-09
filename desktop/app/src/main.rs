@@ -1,7 +1,14 @@
 //! pAutofill for desktop: stays running in the background, shows a picker of one-time codes on
 //! a hotkey, and opens Settings when launched from the system's list of apps.
+// A release build for Windows is a windowed program, with no console behind it. Debug builds
+// keep the console for `PAUTOFILL_DEBUG`.
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 #[allow(dead_code)]
 mod backend;
+mod import;
 // Screen geometry moves between the system's f64 and GPUI's f32, and counts between usize
 // and isize, in ranges where the casts lose nothing that matters.
 #[allow(
@@ -42,10 +49,51 @@ impl Global for Service {}
 pub struct Shortcuts {
     manager: Option<GlobalHotKeyManager>,
     tab: HotKey,
+    /// The picker's shortcut as keyboards label it, or `None` when every one pAutofill
+    /// tries is held by another app.
+    picker: Option<&'static str>,
 }
 impl Global for Shortcuts {}
 
+/// The shortcuts tried for the picker, in order, with their labels on the Mac and elsewhere.
+/// Only one app can hold a shortcut, and others ask for the same ones, so there are spares.
+const PICKER_SHORTCUTS: [(Modifiers, Code, &str, &str); 3] = [
+    (
+        Modifiers::CONTROL.union(Modifiers::ALT),
+        Code::Space,
+        "⌃ ⌥ Space",
+        "Ctrl + Alt + Space",
+    ),
+    // With the Windows key off the Mac: there Control and Shift with a letter belongs to the
+    // app in front, a browser's tab search for one.
+    (
+        if cfg!(target_os = "macos") {
+            Modifiers::CONTROL.union(Modifiers::SHIFT)
+        } else {
+            Modifiers::SUPER.union(Modifiers::SHIFT)
+        },
+        Code::KeyA,
+        "⌃ ⇧ A",
+        "Win + Shift + A",
+    ),
+    (
+        if cfg!(target_os = "macos") {
+            Modifiers::CONTROL.union(Modifiers::ALT)
+        } else {
+            Modifiers::SUPER.union(Modifiers::ALT)
+        },
+        Code::KeyA,
+        "⌃ ⌥ A",
+        "Win + Alt + A",
+    ),
+];
+
 impl Shortcuts {
+    /// The shortcut that opens the picker, if pAutofill got one.
+    pub fn picker(cx: &App) -> Option<&'static str> {
+        cx.try_global::<Self>()
+            .and_then(|shortcuts| shortcuts.picker)
+    }
     /// Takes Tab for pAutofill, or gives it back.
     pub fn hold_tab(hold: bool, cx: &App) {
         let Some(shortcuts) = cx.try_global::<Self>() else {
@@ -152,6 +200,9 @@ fn main() {
     let _ = std::fs::remove_file(request_file());
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
+        // pAutofill keeps running with no window open; off the Mac the toolkit would quit
+        // when the last one closes.
+        .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             gpui_kit::init(cx);
             // No Dock icon while there is no window; Settings brings one while it is open.
@@ -177,15 +228,22 @@ fn main() {
             .detach();
 
             let manager = GlobalHotKeyManager::new().ok();
-            if let Some(manager) = &manager {
-                // If another app holds the shortcut, Settings still opens and says so.
-                let _ = manager.register(HotKey::new(
-                    Some(Modifiers::CONTROL | Modifiers::ALT),
-                    Code::Space,
-                ));
-            }
+            // The first shortcut no other app holds. With none, Settings still opens and
+            // says so.
+            let picker = manager.as_ref().and_then(|manager| {
+                PICKER_SHORTCUTS.into_iter().find_map(|(keys, key, mac, other)| {
+                    manager
+                        .register(HotKey::new(Some(keys), key))
+                        .ok()
+                        .map(|()| if cfg!(target_os = "macos") { mac } else { other })
+                })
+            });
             let tab = HotKey::new(None, Code::Tab);
-            cx.set_global(Shortcuts { manager, tab });
+            cx.set_global(Shortcuts {
+                manager,
+                tab,
+                picker,
+            });
             let (sender, mut presses) = futures_channel::mpsc::unbounded();
             GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
                 if event.state == HotKeyState::Pressed {
@@ -205,6 +263,20 @@ fn main() {
                 }
             })
             .detach();
+            // Windows keeps background apps in the notification area, which is also where
+            // pAutofill is quit from.
+            #[cfg(target_os = "windows")]
+            if let Some(mut choices) = platform::tray::install() {
+                cx.spawn(async move |cx| {
+                    while let Some(chosen) = choices.next().await {
+                        cx.update(|cx| match chosen {
+                            platform::tray::Chosen::Settings => ui::settings::show(cx),
+                            platform::tray::Chosen::Quit => cx.quit(),
+                        });
+                    }
+                })
+                .detach();
+            }
             // Requests from later launches.
             cx.spawn(async move |cx| {
                 loop {
@@ -214,7 +286,12 @@ fn main() {
                     let Ok(word) = std::fs::read_to_string(request_file()) else {
                         continue;
                     };
-                    let _ = std::fs::remove_file(request_file());
+                    // Windows refuses to remove a file something still has open, a virus
+                    // scanner for one. The request is acted on once it can be taken away, so
+                    // it is never acted on twice.
+                    if std::fs::remove_file(request_file()).is_err() {
+                        continue;
+                    }
                     cx.update(|cx| Ask::from_word(&word).act(cx));
                 }
             })

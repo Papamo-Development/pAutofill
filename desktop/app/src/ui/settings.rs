@@ -1,41 +1,157 @@
-//! The Settings window: what opens when someone launches pAutofill from their apps. It is
-//! where they connect a Papamo account, their browser and their authenticator entries.
+//! The app's main window: what opens when someone launches pAutofill from their apps. It looks
+//! and reads like the browser extension's popup: codes, authenticator entries and settings on
+//! three tabs at the bottom.
+use super::picker::{self, Section};
 use crate::backend::{Backend, BrowserKind, EmailState, SmsState};
 use crate::platform;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     component::{
         button::{Button, ButtonVariants},
-        input::{Input, InputState},
+        checkbox::Checkbox,
+        input::{Input, InputEvent, InputState},
+        menu::{DropdownMenu as _, PopupMenuItem},
         *,
     },
     *,
 };
+use std::{cmp::Reverse, collections::HashMap, fmt::Write as _, rc::Rc, time::Duration};
 
-/// The shortcut as this system's keyboards label it.
-pub const SHORTCUT: &str = if cfg!(target_os = "macos") {
-    "⌃ ⌥ Space"
-} else {
-    "Ctrl + Alt + Space"
-};
 const CHROME_STORE: &str =
     "https://chromewebstore.google.com/detail/psms-autofill/kfenemchnddldcdajamkllejlbekfphe";
 const FIREFOX_STORE: &str = "https://addons.mozilla.org/en-US/firefox/addon/pautofill/";
+const PLANS: &str = "https://www.papamo.dev/sms#plans";
+const GUIDE: &str = "https://www.papamo.dev/autofill";
+const TEXT_MESSAGES: &str = "https://www.papamo.dev/sms/inbox";
+
+/// The window's colours: the system's own, with the fills Windows 11 and macOS give a card.
+#[derive(Clone, Copy)]
+struct Look {
+    paper: Hsla,
+    ink: Hsla,
+    muted: Hsla,
+    line: Hsla,
+    /// An icon button under the pointer.
+    hover: Hsla,
+    /// A row under the pointer, and the chosen tab.
+    on: Hsla,
+    /// Rows at rest.
+    surface: Hsla,
+    danger: Hsla,
+    accent: Hsla,
+}
+
+fn look(cx: &App) -> Look {
+    let theme = cx.theme();
+    let dark = theme.mode.is_dark();
+    let fill = |dark_fill: u32, light_fill: u32| -> Hsla {
+        rgba(if dark { dark_fill } else { light_fill }).into()
+    };
+    let windows = cfg!(target_os = "windows");
+    Look {
+        // Over Mica the page has no colour of its own.
+        paper: if mica() {
+            transparent_black()
+        } else {
+            theme.background
+        },
+        ink: theme.foreground,
+        muted: theme.muted_foreground,
+        line: theme.border,
+        hover: fill(0xffff_ff0f, 0x0000_0009),
+        on: if windows {
+            fill(0xffff_ff15, 0xf6f6_f6ff)
+        } else {
+            fill(0xffff_ff1a, 0x0000_000f)
+        },
+        surface: if windows {
+            fill(0xffff_ff0d, 0xffff_ffb3)
+        } else {
+            fill(0xffff_ff0d, 0x0000_0008)
+        },
+        danger: theme.danger,
+        accent: theme.primary,
+    }
+}
+
+/// Whether the window sits on Mica: Windows 11 from its 2022 update on.
+fn mica() -> bool {
+    cfg!(target_os = "windows") && super::backdrop::has_material()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Codes,
+    Authenticator,
+    Settings,
+}
+
+/// Accounts read from imported files, as the extension's popup lists them: each with a title
+/// to edit and, when there are several, a tick box.
+struct Batch {
+    entries: Vec<pautofill_core::totp::Entry>,
+    names: Vec<Entity<InputState>>,
+    keep: Vec<bool>,
+    skipped: usize,
+    parts: Vec<String>,
+}
+
+impl Batch {
+    fn chosen(&self) -> usize {
+        self.keep.iter().filter(|keep| **keep).count()
+    }
+}
+
+/// "Issuer:account" as "Issuer: account", as the popup lists imported accounts.
+fn label(name: &str) -> String {
+    match name.split_once(':') {
+        Some((issuer, account)) => format!("{issuer}: {}", account.trim_start()),
+        None => name.to_owned(),
+    }
+}
+
+/// Free places on the plan and the limit, or none for a self-hosted setup.
+fn room(cx: &App) -> Option<(usize, usize)> {
+    let counts = service(cx)?.snapshot().counts;
+    let limit = counts.authenticator_limit?;
+    Some((limit.saturating_sub(counts.authenticators), limit))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Welcome {
+    Offered,
+    Skipped,
+}
 
 struct Open(Option<AnyWindowHandle>);
 impl Global for Open {}
 
 pub struct Settings {
+    tab: Tab,
+    search: Entity<InputState>,
+    /// Whether the form for a new authenticator is showing.
+    adding: bool,
+    /// The authenticator whose title is being edited.
+    editing: Option<String>,
+    /// Whether Remove was pressed once in the edit form; the second press removes.
+    removing: bool,
+    rename: Entity<InputState>,
     words: Entity<InputState>,
     secret: Entity<InputState>,
     title: Entity<InputState>,
     server: Entity<InputState>,
     token: Entity<InputState>,
     key: Entity<InputState>,
-    /// Whether the form for a self-hosted pSMS is showing.
+    /// Whether the form for a self-hosted pVault is showing.
     own_server: bool,
-    /// What the last action in each section came to, shown under it.
-    said: std::collections::HashMap<&'static str, String>,
+    /// Accounts read from imported files, waiting to be chosen and added.
+    found: Option<Batch>,
+    /// The welcome screen shows while nothing is set up, unless it was skipped.
+    welcome: Welcome,
+    /// What the last action on each tab or area came to, shown under it.
+    said: HashMap<&'static str, String>,
+    /// Redraws the codes as they count down.
+    _tick: Task<()>,
 }
 
 fn service(cx: &App) -> Option<Backend> {
@@ -43,7 +159,7 @@ fn service(cx: &App) -> Option<Backend> {
         .map(|service| service.0.clone())
 }
 
-/// Opens Settings, or brings it forward if it is already open.
+/// Opens the window, or brings it forward if it is already open.
 pub fn show(cx: &mut App) {
     if let Some(handle) = cx.try_global::<Open>().and_then(|open| open.0)
         && handle
@@ -53,10 +169,26 @@ pub fn show(cx: &mut App) {
         cx.activate(true);
         return;
     }
-    // A window in the Dock and the app switcher while Settings is open; back to a quiet
-    // background app when it closes.
+    // A window in the Dock and the app switcher while it is open; back to a quiet background
+    // app when it closes.
     cx.set_activation_policy(ActivationPolicy::Regular);
-    let size = size(px(520.), px(640.));
+    let size = size(px(400.), px(600.));
+    // Something to show on the Codes tab: otherwise start where the setting up is done.
+    // `PAUTOFILL_TAB` opens on a given tab, or `self-hosted` on the server form, for screenshots.
+    let asked = std::env::var("PAUTOFILL_TAB").ok();
+    let tab = match service(cx).map(|backend| backend.snapshot()) {
+        _ if asked.as_deref() == Some("authenticator") => Tab::Authenticator,
+        _ if matches!(asked.as_deref(), Some("settings" | "self-hosted")) => Tab::Settings,
+        _ if std::env::var_os("PAUTOFILL_DEMO").is_some() => Tab::Codes,
+        Some(state)
+            if state.account.is_some()
+                || !state.authenticators.is_empty()
+                || !matches!(state.sms, SmsState::NotConnected) =>
+        {
+            Tab::Codes
+        }
+        _ => Tab::Settings,
+    };
     let opened = gpui_kit::open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
@@ -64,7 +196,13 @@ pub fn show(cx: &mut App) {
                 title: Some("pAutofill".into()),
                 ..Default::default()
             }),
-            window_min_size: Some(gpui_kit::size(px(440.), px(420.))),
+            window_min_size: Some(gpui_kit::size(px(340.), px(440.))),
+            // Windows 11 puts Mica behind an app's main window.
+            window_background: if mica() {
+                WindowBackgroundAppearance::MicaBackdrop
+            } else {
+                WindowBackgroundAppearance::Opaque
+            },
             ..Default::default()
         },
         cx,
@@ -79,34 +217,74 @@ pub fn show(cx: &mut App) {
                 Some(window),
                 cx,
             );
-            cx.new(|cx| Settings {
-                words: cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .masked(true)
-                        .placeholder("Your 12 recovery words")
-                }),
-                secret: cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .masked(true)
-                        .placeholder("Setup key or otpauth:// link")
-                }),
-                title: cx.new(|cx| InputState::new(window, cx).placeholder("Name, e.g. Work VPN")),
-                server: cx.new(|cx| {
-                    InputState::new(window, cx).placeholder("Server, e.g. https://sms.example.com")
-                }),
-                token: cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .masked(true)
-                        .placeholder("Browser token")
-                }),
-                key: cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .masked(true)
-                        .placeholder("Archive key")
-                }),
-                own_server: false,
-                said: std::collections::HashMap::new(),
-            })
+            if cfg!(target_os = "windows") {
+                fluent(dark, picker::accent(window), cx);
+            }
+            let view = cx.new(|cx| {
+                let mut field =
+                    |placeholder: &'static str, masked: bool, cx: &mut Context<Settings>| {
+                        cx.new(|cx| {
+                            InputState::new(window, cx)
+                                .masked(masked)
+                                .placeholder(placeholder)
+                        })
+                    };
+                let search = field("Search codes", false, cx);
+                cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify())
+                    .detach();
+                let tick = cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(500))
+                            .await;
+                        let alive = this.update(cx, |this, cx| {
+                            if this.tab != Tab::Settings {
+                                cx.notify();
+                            }
+                        });
+                        if alive.is_err() {
+                            break;
+                        }
+                    }
+                });
+                Settings {
+                    tab,
+                    search,
+                    adding: false,
+                    editing: None,
+                    removing: false,
+                    rename: field("Title", false, cx),
+                    words: field("Your 12 recovery words", true, cx),
+                    secret: field("", true, cx),
+                    title: field("e.g. Work account", false, cx),
+                    server: field("https://sms.example.com/v1", false, cx),
+                    token: field("Browser token", true, cx),
+                    key: field("12 words or 32-character key", true, cx),
+                    own_server: asked
+                        .as_ref()
+                        .is_some_and(|tab| tab.ends_with("self-hosted")),
+                    found: None,
+                    // Screenshots of the tabs skip the welcome screen.
+                    welcome: if asked
+                        .as_ref()
+                        .is_some_and(|tab| !tab.starts_with("welcome"))
+                    {
+                        Welcome::Skipped
+                    } else {
+                        Welcome::Offered
+                    },
+                    said: HashMap::new(),
+                    _tick: tick,
+                }
+            });
+            // `PAUTOFILL_IMPORT` with the demo lists a file's accounts, for screenshots.
+            if std::env::var_os("PAUTOFILL_DEMO").is_some()
+                && let Some(path) = std::env::var_os("PAUTOFILL_IMPORT")
+                && let Ok(found) = crate::import::read(&[path])
+            {
+                view.update(cx, |this, cx| this.show_found(found, window, cx));
+            }
+            view
         },
     );
     if let Ok((handle, _)) = opened {
@@ -115,14 +293,73 @@ pub fn show(cx: &mut App) {
     }
 }
 
-/// Redraws Settings, if it is open, after the backend's state changed.
+/// Dresses the controls as Windows 11 does its own: its typeface and sizes, its corners, the
+/// accent colour for the main button, and fills faint enough for Mica to show through.
+fn fluent(dark: bool, accent: u32, cx: &mut App) {
+    // Through `update`, which carries the colours on to the tokens the controls read.
+    Theme::update(cx, |theme| fluent_colours(theme, dark, accent));
+}
+
+fn fluent_colours(theme: &mut Theme, dark: bool, accent: u32) {
+    theme.font_family = "Segoe UI Variable Text".into();
+    theme.font_size = px(14.);
+    theme.radius = px(super::backdrop::CONTROL);
+    theme.radius_lg = px(super::backdrop::radius(8.));
+    theme.shadow = false;
+    // The main button in the accent colour, the others the faint fill of a Windows button.
+    theme.primary = rgb(accent).into();
+    theme.primary_hover = rgba(accent << 8 | 0xe6).into();
+    theme.primary_active = rgba(accent << 8 | 0xcc).into();
+    theme.button_primary = theme.primary;
+    theme.button_primary_hover = theme.primary_hover;
+    theme.button_primary_active = theme.primary_active;
+    theme.ring = rgb(accent).into();
+    let (button, hover, pressed) = if dark {
+        (0xffff_ff0f_u32, 0xffff_ff15_u32, 0xffff_ff08_u32)
+    } else {
+        (0xffff_ffb3, 0xf9f9_f980, 0xf9f9_f94d)
+    };
+    theme.button = rgba(button).into();
+    theme.button_hover = rgba(hover).into();
+    theme.button_active = rgba(pressed).into();
+    theme.button_secondary = theme.button;
+    theme.button_secondary_hover = theme.button_hover;
+    theme.button_secondary_active = theme.button_active;
+    if dark {
+        theme.background = rgb(0x0020_2020).into();
+        theme.foreground = rgb(0x00ff_ffff).into();
+        theme.muted_foreground = rgba(0xffff_ffc8).into();
+        theme.primary_foreground = rgb(0x0000_0000).into();
+        theme.button_primary_foreground = theme.primary_foreground;
+        theme.button_foreground = rgb(0x00ff_ffff).into();
+        theme.button_secondary_foreground = theme.button_foreground;
+        theme.secondary = rgba(0xffff_ff0f).into();
+        theme.muted = rgba(0xffff_ff0a).into();
+        theme.border = rgba(0xffff_ff14).into();
+        theme.input = rgba(0xffff_ff8b).into();
+    } else {
+        theme.background = rgb(0x00f3_f3f3).into();
+        theme.foreground = rgb(0x001b_1b1b).into();
+        theme.muted_foreground = rgba(0x0000_009e).into();
+        theme.primary_foreground = rgb(0x00ff_ffff).into();
+        theme.button_primary_foreground = theme.primary_foreground;
+        theme.button_foreground = rgb(0x001b_1b1b).into();
+        theme.button_secondary_foreground = theme.button_foreground;
+        theme.secondary = rgba(0xffff_ffb3).into();
+        theme.muted = rgba(0x0000_0008).into();
+        theme.border = rgba(0x0000_000f).into();
+        theme.input = rgba(0x0000_0072).into();
+    }
+}
+
+/// Redraws the window, if it is open, after the backend's state changed.
 pub fn refresh(cx: &mut App) {
     if let Some(handle) = cx.try_global::<Open>().and_then(|open| open.0) {
         let _ = handle.update(cx, |_, window, _| window.refresh());
     }
 }
 
-/// Called when any window closes: once Settings is gone the app leaves the Dock again.
+/// Called when any window closes: once this one is gone the app leaves the Dock again.
 pub fn closed(cx: &mut App) {
     let open = cx.try_global::<Open>().and_then(|open| open.0);
     if let Some(handle) = open
@@ -133,51 +370,244 @@ pub fn closed(cx: &mut App) {
     }
 }
 
+/// The heading over a group of rows, as Windows Settings and System Settings head theirs.
+fn heading(text: impl Into<SharedString>, look: Look) -> Div {
+    div()
+        .pt(px(10.))
+        .pb(px(2.))
+        .px(px(2.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(look.ink)
+        .child(text.into())
+}
+
+fn note(text: impl Into<SharedString>, look: Look) -> Div {
+    div()
+        .text_size(px(12.))
+        .text_color(look.muted)
+        .child(text.into())
+}
+
+/// What went wrong. "upgrade your plan" in the Free limit message links to the plans.
+fn problem(text: impl Into<SharedString>, look: Look) -> Div {
+    let text: SharedString = text.into();
+    let line = div().text_size(px(12.)).text_color(look.danger);
+    let phrase = "upgrade your plan";
+    let Some(at) = text.find(phrase) else {
+        return line.child(text);
+    };
+    line.flex()
+        .flex_wrap()
+        .items_center()
+        .child(text[..at].to_owned())
+        .child(
+            div()
+                .id("plans")
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .underline()
+                .cursor_pointer()
+                .child(phrase)
+                .child(
+                    svg()
+                        .path("icons/external-link.svg")
+                        .size(px(12.))
+                        .text_color(look.danger),
+                )
+                .on_click(|_, _, cx| cx.open_url(PLANS)),
+        )
+        .child(text[at + phrase.len()..].to_owned())
+}
+
+/// One card of a list, as Windows Settings draws them, lit under the pointer. Its actions are in
+/// the "row" group.
+fn row(id: impl Into<ElementId>, look: Look) -> Stateful<Div> {
+    div()
+        .id(id)
+        .group("row")
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .min_h(px(48.))
+        .pl(px(14.))
+        .pr(px(8.))
+        .py(px(7.))
+        .rounded(px(super::backdrop::CONTROL))
+        .border_1()
+        .border_color(look.line)
+        .bg(look.surface)
+        .hover(move |style| style.bg(look.on))
+}
+
+/// A round icon button on a row, shown only while the row is under the pointer.
+fn action(id: impl Into<ElementId>, icon: &'static str, look: Look) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .size(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(super::backdrop::CONTROL))
+        .cursor_pointer()
+        .opacity(0.)
+        .group_hover("row", |style| style.opacity(1.))
+        .hover(move |style| style.bg(look.hover))
+        .child(svg().path(icon).size(px(17.)).text_color(look.ink))
+}
+
+/// A row in the Settings tab: an icon, what it does, and where it leads.
+fn choice(
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    title: impl Into<SharedString>,
+    detail: Option<SharedString>,
+    look: Look,
+) -> Stateful<Div> {
+    row(id, look)
+        .gap(px(14.))
+        .px(px(14.))
+        .py(px(10.))
+        .cursor_pointer()
+        .child(svg().path(icon).size(px(18.)).text_color(look.ink))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().child(title.into()))
+                .children(detail.map(|detail| note(detail, look))),
+        )
+        .child(
+            svg()
+                .path("icons/chevron-right.svg")
+                .size(px(15.))
+                .text_color(look.muted),
+        )
+}
+
+/// A row in the Settings tab that only tells something.
+fn fact(
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    look: Look,
+) -> Stateful<Div> {
+    row(id, look)
+        .gap(px(14.))
+        .px(px(14.))
+        .py(px(10.))
+        .child(svg().path(icon).size(px(18.)).text_color(look.ink))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().child(title.into()))
+                .child(note(detail, look)),
+        )
+}
+
+fn labelled(label: &'static str, input: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label),
+        )
+        .child(input)
+}
+
+/// A colour as `0xRRGGBBAA`, as the picker's drawing takes it.
+fn hex(colour: Hsla) -> u32 {
+    let colour = Rgba::from(colour);
+    let channel = |value: f32| (value.clamp(0., 1.) * 255.).round() as u32;
+    channel(colour.r) << 24 | channel(colour.g) << 16 | channel(colour.b) << 8 | channel(colour.a)
+}
+
+/// The circle at a code's left: the countdown of an authenticator code, or where a code came
+/// from.
+fn badge(item: &picker::Item, look: Look) -> Div {
+    let circle = div()
+        .flex_none()
+        .size(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(look.hover);
+    match (item.section, item.period) {
+        (Section::Totp, Some(period)) => circle.child(picker::countdown(
+            item.left(),
+            period as f32,
+            hex(look.ink) >> 8,
+            hex(look.line),
+        )),
+        _ => circle.child(
+            svg()
+                .path(item.section.icon())
+                .size(px(15.))
+                .text_color(look.muted),
+        ),
+    }
+}
+
+/// What a code row says: its name and where it came from, and the code.
+fn code_text(item: &picker::Item, look: Look) -> Div {
+    let when = item.when();
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .gap(px(4.))
+                .text_size(px(12.))
+                .overflow_hidden()
+                .child(div().flex_none().child(item.name.clone()))
+                .when(!when.is_empty(), |line| {
+                    line.child(div().truncate().text_color(look.muted).child(when))
+                }),
+        )
+        .child(
+            div()
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(picker::spaced(&item.code)),
+        )
+}
+
 impl Settings {
-    fn section(title: &'static str, cx: &App) -> Div {
-        div()
-            .v_flex()
-            .gap_3()
-            .p_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-    }
-    /// One entry in a list: what it is on the left, what can be done with it on the right.
-    fn item(name: impl Into<SharedString>, detail: impl Into<SharedString>, cx: &App) -> Div {
-        div()
-            .h_flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .bg(cx.theme().muted)
-            .child(
-                div()
-                    .v_flex()
-                    .min_w_0()
-                    .child(div().text_sm().child(name.into()))
-                    .child(Self::note(detail, cx)),
-            )
-    }
-    /// What the last action in a section came to.
-    fn outcome(&self, section: &'static str, cx: &App) -> Option<Div> {
-        self.said
-            .get(section)
-            .map(|said| Self::note(said.clone(), cx))
-    }
-    fn say(&mut self, section: &'static str, said: impl Into<String>, cx: &mut Context<Self>) {
-        self.said.insert(section, said.into());
+    fn say(&mut self, area: &'static str, said: impl Into<String>, cx: &mut Context<Self>) {
+        self.said.insert(area, said.into());
         cx.notify();
     }
+    fn outcome(&self, area: &'static str, look: Look) -> Option<Div> {
+        self.said.get(area).map(|said| note(said.clone(), look))
+    }
+
+    /// Copies the current code of `id`, read again so it is never one that has just run out.
+    fn copy(&mut self, id: &str, area: &'static str, cx: &mut Context<Self>) {
+        let (items, _) = picker::load("", cx);
+        match items.iter().find(|item| item.id == id) {
+            Some(item) if item.left() > 0. => {
+                cx.write_to_clipboard(ClipboardItem::new_string(item.code.to_string()));
+                self.say(area, "Code copied.", cx);
+            }
+            _ => self.say(area, "That code has run out.", cx),
+        }
+    }
+
     fn add_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(backend) = service(cx) else { return };
         let secret = self.secret.read(cx).value();
@@ -188,15 +618,183 @@ impl Settings {
                 for field in [&self.secret, &self.title] {
                     field.update(cx, |field, cx| field.set_value("", window, cx));
                 }
+                self.adding = false;
                 self.say(
                     "authenticator",
                     "Added. Its codes are in the picker now.",
                     cx,
                 );
             }
-            Err(why) => self.say("authenticator", why, cx),
+            Err(why) => self.say("add", why, cx),
         }
     }
+
+    /// Create, from the + menu: the form for a setup key or link.
+    fn start_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.adding = true;
+        self.found = None;
+        self.said.remove("add");
+        self.said.remove("authenticator");
+        self.secret.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    /// Asks for files to read. `from_key` is the QR button beside the setup key: one account
+    /// fills in the form, several are added straight away. Otherwise, from Import QR, what was
+    /// found is listed to choose from.
+    fn import_files(from_key: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: !from_key,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            let found = cx
+                .background_spawn(async move { crate::import::read(&paths) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match found {
+                Err(why) if from_key => this.say("add", why, cx),
+                Err(why) => {
+                    this.adding = false;
+                    this.found = None;
+                    this.say("authenticator", why, cx);
+                }
+                Ok(found) if from_key && found.entries.len() == 1 => {
+                    let entry = &found.entries[0];
+                    let link = pautofill_core::totp::to_uri(entry);
+                    let name = entry.name.clone();
+                    this.secret
+                        .update(cx, |field, cx| field.set_value(link, window, cx));
+                    this.title
+                        .update(cx, |field, cx| field.set_value(name, window, cx));
+                    this.said.remove("add");
+                    cx.notify();
+                }
+                Ok(found) if from_key => {
+                    let count = found.entries.len();
+                    let Some(backend) = service(cx) else { return };
+                    match backend.add_entries(&found.entries) {
+                        Ok(()) => {
+                            this.adding = false;
+                            this.say(
+                                "authenticator",
+                                format!(
+                                    "{count} accounts added. Use edit to rename or remove them."
+                                ),
+                                cx,
+                            );
+                        }
+                        Err(why) => this.say("add", why, cx),
+                    }
+                }
+                Ok(found) => this.show_found(found, window, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Lists what an import found, ticking as many as fit on the plan.
+    fn show_found(
+        &mut self,
+        found: crate::import::Found,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let fits = room(cx).map_or(usize::MAX, |(slots, _)| slots);
+        let names = found
+            .entries
+            .iter()
+            .map(|entry| {
+                let name = label(&entry.name);
+                cx.new(|cx| InputState::new(window, cx).default_value(name))
+            })
+            .collect();
+        let keep = (0..found.entries.len()).map(|i| i < fits).collect();
+        self.found = Some(Batch {
+            entries: found.entries,
+            names,
+            keep,
+            skipped: found.skipped,
+            parts: found.parts,
+        });
+        self.tab = Tab::Authenticator;
+        self.adding = true;
+        self.said.remove("add");
+        self.said.remove("authenticator");
+        cx.notify();
+    }
+
+    /// Adds the accounts ticked in the imported list, with their titles.
+    fn add_found(&mut self, cx: &mut Context<Self>) {
+        let (Some(backend), Some(batch)) = (service(cx), self.found.as_ref()) else {
+            return;
+        };
+        let mut entries = Vec::new();
+        for ((entry, name), keep) in batch.entries.iter().zip(&batch.names).zip(&batch.keep) {
+            if !keep {
+                continue;
+            }
+            let mut entry = entry.clone();
+            let name = name.read(cx).value();
+            if !name.trim().is_empty() {
+                name.trim().clone_into(&mut entry.name);
+            }
+            entries.push(entry);
+        }
+        let count = entries.len();
+        let (parts, skipped) = (batch.parts.join(", "), batch.skipped);
+        match backend.add_entries(&entries) {
+            Ok(()) => {
+                self.found = None;
+                self.adding = false;
+                let mut said = if count == 1 {
+                    "1 account added.".to_owned()
+                } else {
+                    format!("{count} accounts added.")
+                };
+                if !parts.is_empty() {
+                    let _ = write!(said, " Transfer parts {parts}.");
+                }
+                if skipped > 0 {
+                    let _ = write!(said, " {skipped} skipped.");
+                }
+                self.say("authenticator", said, cx);
+            }
+            Err(why) => self.say("add", why, cx),
+        }
+    }
+
+    fn save_title(&mut self, cx: &mut Context<Self>) {
+        let (Some(backend), Some(id)) = (service(cx), self.editing.clone()) else {
+            return;
+        };
+        let name = self.rename.read(cx).value();
+        match backend.rename_entry(&id, &name) {
+            Ok(()) => {
+                self.editing = None;
+                self.say("authenticator", "Saved.", cx);
+            }
+            Err(why) => self.say("edit", why, cx),
+        }
+    }
+
+    fn remove(&mut self, cx: &mut Context<Self>) {
+        if !self.removing {
+            self.removing = true;
+            cx.notify();
+            return;
+        }
+        if let (Some(backend), Some(id)) = (service(cx), self.editing.take()) {
+            backend.remove_entry(&id);
+        }
+        self.removing = false;
+        self.say("authenticator", "Removed.", cx);
+    }
+
     fn unlock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(backend) = service(cx) else { return };
         let words = self.words.read(cx).value();
@@ -209,6 +807,7 @@ impl Settings {
             Err(why) => self.say("recovery", why, cx),
         }
     }
+
     /// Asks for the recovery kit PDF and unlocks with it.
     fn unlock_with_kit(cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
@@ -234,6 +833,7 @@ impl Settings {
         })
         .detach();
     }
+
     fn connect_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(backend) = service(cx) else { return };
         let read = |field: &Entity<InputState>| field.read(cx).value();
@@ -249,130 +849,519 @@ impl Settings {
             Err(why) => self.say("account", why, cx),
         }
     }
-    fn note(text: impl Into<SharedString>, cx: &App) -> Div {
-        div()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(text.into())
-    }
-}
 
-impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Texts, emails and recently used entries newest first, then the other entries: the same
+    /// groups as the picker and the extension.
+    fn codes_tab(&self, look: Look, cx: &mut Context<Self>) -> Div {
+        let (items, _) = picker::load("", cx);
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let matches: Vec<Rc<picker::Item>> = items
+            .into_iter()
+            .filter(|item| {
+                query.is_empty()
+                    || [&item.name, &item.detail, &item.code]
+                        .iter()
+                        .any(|text| text.to_lowercase().contains(&query))
+            })
+            .collect();
+        let mut recent: Vec<&Rc<picker::Item>> = matches
+            .iter()
+            .filter(|item| item.group() == Section::Recent)
+            .collect();
+        recent.sort_by_key(|item| Reverse(item.at_ms));
+        let others = matches.iter().filter(|item| item.group() == Section::Totp);
+        let mut list = div().flex().flex_col().gap(px(4.)).child(
+            div().mb(px(4.)).child(
+                Input::new(&self.search)
+                    .prefix(
+                        svg()
+                            .path("icons/search.svg")
+                            .size(px(14.))
+                            .text_color(look.muted),
+                    )
+                    .cleanable(true),
+            ),
+        );
+        for (title, group) in [
+            ("Recent", recent),
+            ("Authenticator", others.collect::<Vec<_>>()),
+        ] {
+            if group.is_empty() {
+                continue;
+            }
+            list = list.child(heading(title, look));
+            for item in group {
+                let id = item.id.clone();
+                list = list.child(
+                    row(SharedString::from(format!("code-{}", item.id)), look)
+                        .child(badge(item, look))
+                        .child(code_text(item, look))
+                        .child(
+                            action(
+                                SharedString::from(format!("copy-{}", item.id)),
+                                "icons/copy.svg",
+                                look,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.copy(&id, "codes", cx);
+                                },
+                            )),
+                        ),
+                );
+            }
+        }
+        if matches.is_empty() {
+            list = list.child(note(
+                if query.is_empty() {
+                    "New codes will appear here."
+                } else {
+                    "No matching codes."
+                },
+                look,
+            ));
+        }
+        list.children(self.outcome("codes", look))
+    }
+
+    fn authenticator_tab(&self, look: Look, cx: &mut Context<Self>) -> Div {
+        let state = service(cx)
+            .map(|backend| backend.snapshot())
+            .unwrap_or_default();
+        let this = cx.entity().downgrade();
+        let top = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(heading("Authenticator", look).pt_0())
+            .when(!self.adding && self.editing.is_none(), |top| {
+                top.child(
+                    Button::new("add")
+                        .primary()
+                        .rounded_full()
+                        .size(px(30.))
+                        .icon(Icon::empty().path("icons/plus.svg"))
+                        .tooltip("Add an authenticator")
+                        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                            let (create, import) = (this.clone(), this.clone());
+                            menu.item(
+                                PopupMenuItem::new("Create")
+                                    .icon(Icon::empty().path("icons/pencil.svg"))
+                                    .on_click(move |_, window, cx| {
+                                        let _ = create.update(cx, |this, cx| {
+                                            this.start_create(window, cx);
+                                        });
+                                    }),
+                            )
+                            .item(
+                                PopupMenuItem::new("Import QR")
+                                    .icon(Icon::empty().path("icons/upload.svg"))
+                                    .on_click(move |_, window, cx| {
+                                        let _ = import.update(cx, |_, cx| {
+                                            Self::import_files(false, window, cx);
+                                        });
+                                    }),
+                            )
+                        }),
+                )
+            });
+        let page = div().flex().flex_col().gap(px(8.)).child(top);
+
+        if let Some(batch) = &self.found {
+            return page.child(self.found_list(batch, look, cx));
+        }
+        if self.adding {
+            return page
+                .child(labelled(
+                    "Setup key or link",
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .child(div().flex_1().child(Input::new(&self.secret)))
+                        .child(
+                            Button::new("secret-qr")
+                                .icon(Icon::empty().path("icons/scan.svg"))
+                                .tooltip("Read a QR image")
+                                .on_click(cx.listener(|_, _, window, cx| {
+                                    Self::import_files(true, window, cx);
+                                })),
+                        ),
+                ))
+                .child(labelled("Title", Input::new(&self.title)))
+                .children(self.said.get("add").map(|why| problem(why.clone(), look)))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(10.))
+                        .pt(px(4.))
+                        .child(
+                            Button::new("add-entry")
+                                .primary()
+                                .flex_1()
+                                .h(px(38.))
+                                .font_semibold()
+                                .label("Add authenticator")
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.add_entry(window, cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("cancel-add")
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.adding = false;
+                                    cx.notify();
+                                })),
+                        ),
+                );
+        }
+        if self.editing.is_some() {
+            return page
+                .child(labelled("Title", Input::new(&self.rename)))
+                .children(self.said.get("edit").map(|why| problem(why.clone(), look)))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(10.))
+                        .pt(px(4.))
+                        .child(
+                            Button::new("save")
+                                .primary()
+                                .label("Save")
+                                .on_click(cx.listener(|this, _, _, cx| this.save_title(cx))),
+                        )
+                        .child(
+                            Button::new("cancel-edit")
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.editing = None;
+                                    this.removing = false;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("remove")
+                                .label(if self.removing {
+                                    "Remove for good?"
+                                } else {
+                                    "Remove"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| this.remove(cx))),
+                        ),
+                );
+        }
+
+        let (items, _) = picker::load("", cx);
+        let mut entries: Vec<&Rc<picker::Item>> = items
+            .iter()
+            .filter(|item| item.section == Section::Totp)
+            .collect();
+        entries.sort_by_key(|item| item.name.to_lowercase());
+        let mut page = page;
+        for item in entries {
+            let (copy, edit) = (item.id.clone(), item.id.clone());
+            let label = if item.detail.is_empty() {
+                item.name.to_string()
+            } else {
+                format!("{}: {}", item.name, item.detail)
+            };
+            page = page.child(
+                row(SharedString::from(format!("entry-{}", item.id)), look)
+                    .child(badge(item, look))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(px(12.)).truncate().child(label.clone()))
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(picker::spaced(&item.code)),
+                            ),
+                    )
+                    .child(
+                        action(
+                            SharedString::from(format!("copy-{}", item.id)),
+                            "icons/copy.svg",
+                            look,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy(&copy, "authenticator", cx);
+                        })),
+                    )
+                    .child(
+                        action(
+                            SharedString::from(format!("edit-{}", item.id)),
+                            "icons/pencil.svg",
+                            look,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.rename.update(cx, |field, cx| {
+                                    field.set_value(label.clone(), window, cx);
+                                });
+                                this.editing = Some(edit.clone());
+                                this.removing = false;
+                                this.said.remove("edit");
+                                cx.notify();
+                            },
+                        )),
+                    ),
+            );
+        }
+        if state.authenticators.is_empty() && std::env::var_os("PAUTOFILL_DEMO").is_none() {
+            page = page.child(note("No authenticators yet.", look));
+        }
+        page.child(note(
+            match state.counts.authenticator_limit {
+                Some(limit) => format!(
+                    "{} of {limit} used. Add the setup key or QR a site gives you when you turn \
+                     on two-step sign-in.",
+                    state.counts.authenticators
+                ),
+                None => "Add the setup key or QR a site gives you when you turn on two-step \
+                         sign-in."
+                    .to_owned(),
+            },
+            look,
+        ))
+        .children(self.outcome("authenticator", look))
+    }
+
+    /// The first screen while nothing is set up: no Papamo account, no pVault server and no
+    /// authenticators. It offers both ways to get codes, or skipping to keep authenticators on
+    /// this computer only.
+    fn welcome(&self, look: Look, cx: &mut Context<Self>) -> Option<Div> {
+        let state = service(cx)?.snapshot();
+        let set_up = state.account.is_some()
+            || !matches!(state.sms, SmsState::NotConnected)
+            || !state.authenticators.is_empty();
+        if self.welcome == Welcome::Skipped || set_up {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .px(px(24.))
+                .pt(px(40.))
+                .pb(px(24.))
+                .child(img(picker::logo()).size(px(48.)).rounded(px(10.)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .text_size(px(22.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Welcome to pAutofill"),
+                        )
+                        .child(note(
+                            "Codes from your texts, emails and authenticators, filled into any \
+                             app with one shortcut. Choose where your codes come from.",
+                            look,
+                        )),
+                )
+                .child(self.account_setup(&state, look, cx))
+                .children(
+                    self.said
+                        .get("account")
+                        .map(|why| problem(why.clone(), look)),
+                )
+                .child(
+                    div()
+                        .id("skip")
+                        .pt(px(6.))
+                        .text_size(px(12.))
+                        .text_color(look.muted)
+                        .cursor_pointer()
+                        .hover(move |style| style.text_color(look.ink))
+                        .child("Skip for now and keep authenticators on this computer")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.welcome = Welcome::Skipped;
+                            this.tab = Tab::Authenticator;
+                            cx.notify();
+                        })),
+                ),
+        )
+    }
+
+    /// Signing in with Papamo, or connecting a self-hosted pVault: in Settings and on the welcome
+    /// screen.
+    fn account_setup(
+        &self,
+        state: &crate::backend::Snapshot,
+        look: Look,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let signed_in = state.account.is_some();
+        let mut page = div().flex().flex_col().gap(px(4.));
+        if let Some(who) = &state.account {
+            let plan = if who.plus { "Papamo Plus" } else { "Free" };
+            page = page
+                .child(fact(
+                    "who",
+                    "icons/shield-check.svg",
+                    who.username.clone(),
+                    format!("Signed in · {plan}"),
+                    look,
+                ))
+                .child(
+                    choice(
+                        "sign-out",
+                        "icons/log-out.svg",
+                        "Log out of Papamo",
+                        None,
+                        look,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(backend) = service(cx) {
+                            backend.sign_out();
+                        }
+                        this.say("account", "Signed out.", cx);
+                    })),
+                );
+        } else if state.signing_in {
+            page = page
+                .child(note(
+                    "Finish signing in in your browser. This page updates when you are done.",
+                    look,
+                ))
+                .child(
+                    choice(
+                        "cancel-sign-in",
+                        "icons/x.svg",
+                        "Cancel sign-in",
+                        None,
+                        look,
+                    )
+                    .on_click(|_, _, cx| {
+                        if let Some(backend) = service(cx) {
+                            backend.cancel_sign_in();
+                        }
+                    }),
+                );
+        } else {
+            page = page
+                .child(
+                    Button::new("sign-in")
+                        .primary()
+                        .w_full()
+                        .h(px(38.))
+                        .font_semibold()
+                        .label("Sign in with Papamo")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let Some(backend) = service(cx) else { return };
+                            match backend.sign_in() {
+                                Ok(()) => {
+                                    this.said.remove("account");
+                                    cx.notify();
+                                }
+                                Err(why) => this.say("account", why, cx),
+                            }
+                        })),
+                )
+                .child(note(
+                    "Get the codes texted and emailed to you, and keep your authenticator \
+                     entries in step with your other devices.",
+                    look,
+                ))
+                .when(matches!(state.sms, SmsState::NotConnected), |page| {
+                    page.child(
+                        choice(
+                            "self-hosted",
+                            "icons/globe.svg",
+                            "Use my own server",
+                            Some("Self-hosted pVault".into()),
+                            look,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.own_server = !this.own_server;
+                            cx.notify();
+                        })),
+                    )
+                });
+        }
+        if self.own_server && !signed_in {
+            page = page
+                .child(note(
+                    "From your pVault server: its API address, a Browser autofill token from its \
+                     Settings, and the recovery phrase or key from pairing.",
+                    look,
+                ))
+                .child(labelled("Server API address", Input::new(&self.server)))
+                .child(labelled("Browser autofill token", Input::new(&self.token)))
+                .child(labelled(
+                    "Recovery phrase or original key",
+                    Input::new(&self.key),
+                ))
+                .child(
+                    Button::new("connect-own")
+                        .primary()
+                        .w_full()
+                        .h(px(38.))
+                        .font_semibold()
+                        .label("Connect")
+                        .on_click(cx.listener(|this, _, window, cx| this.connect_own(window, cx))),
+                );
+        }
+        page
+    }
+
+    fn settings_tab(&self, look: Look, cx: &mut Context<Self>) -> Div {
         let can_type = platform::can_type();
         let state = service(cx)
             .map(|backend| backend.snapshot())
             .unwrap_or_default();
         let signed_in = state.account.is_some();
-        let connected = signed_in || !matches!(state.sms, SmsState::NotConnected);
+        let mut page = div().flex().flex_col().gap(px(4.));
 
-        let mut account = Self::section("Papamo account", cx);
-        if let Some(who) = &state.account {
-            let plan = if who.plus { "Plus" } else { "Free" };
-            account = account.child(
-                Self::item(who.username.clone(), format!("Signed in · {plan}"), cx).child(
-                    Button::new("sign-out")
-                        .label("Sign out")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(backend) = service(cx) {
-                                backend.sign_out();
-                            }
-                            this.say("account", "Signed out.", cx);
-                        })),
-                ),
+        if cfg!(target_os = "macos") && !can_type {
+            page = page.child(heading("Typing codes", look)).child(
+                choice(
+                    "accessibility",
+                    "icons/key.svg",
+                    "Allow pAutofill to type codes",
+                    Some("macOS asks before an app may type into another app.".into()),
+                    look,
+                )
+                .on_click(|_, _, _| platform::request_typing_permission()),
             );
-        } else if state.signing_in {
-            account = account
-                .child(Self::note(
-                    "Finish signing in in your browser. This page updates when you are done.",
-                    cx,
-                ))
-                .child(
-                    div()
-                        .h_flex()
-                        .child(Button::new("cancel").label("Cancel").on_click(|_, _, cx| {
-                            if let Some(backend) = service(cx) {
-                                backend.cancel_sign_in();
-                            }
-                        })),
-                );
-        } else {
-            account = account
-                .child(Self::note(
-                    "Sign in to get the codes texted and emailed to you, and to keep your \
-                     authenticator entries in step with your other devices.",
-                    cx,
-                ))
-                .child(
-                    div()
-                        .h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("sign-in")
-                                .primary()
-                                .label("Sign in with Papamo")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let Some(backend) = service(cx) else { return };
-                                    match backend.sign_in() {
-                                        Ok(()) => {
-                                            this.said.remove("account");
-                                            cx.notify();
-                                        }
-                                        Err(why) => this.say("account", why, cx),
-                                    }
-                                })),
-                        )
-                        .when(matches!(state.sms, SmsState::NotConnected), |row| {
-                            row.child(
-                                Button::new("self-hosted")
-                                    .label("Use my own server")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.own_server = !this.own_server;
-                                        cx.notify();
-                                    })),
-                            )
-                        }),
-                );
         }
-        if self.own_server && !signed_in {
-            account = account
-                .child(Self::note(
-                    "For a pSMS you host yourself: its address, the browser token and the \
-                     archive key, as the extension asks for them.",
-                    cx,
-                ))
-                .child(Input::new(&self.server))
-                .child(Input::new(&self.token))
-                .child(Input::new(&self.key))
-                .child(
-                    div().h_flex().child(
-                        Button::new("connect-own")
-                            .primary()
-                            .label("Connect")
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.connect_own(window, cx)),
-                            ),
-                    ),
-                );
-        }
-        // Where codes are coming from, once something is connected.
-        if connected {
+
+        page = page.child(heading("Papamo account", look));
+        page = page.child(self.account_setup(&state, look, cx));
+        // Where codes come from, once something is connected.
+        if signed_in || !matches!(state.sms, SmsState::NotConnected) {
             let texts = match &state.sms {
-                SmsState::NotConnected => "Text messages: not connected".to_owned(),
-                SmsState::Locked => {
-                    "Text messages: locked. Enter your recovery words below.".to_owned()
-                }
-                SmsState::Ready { live: true, .. } => "Text messages: on".to_owned(),
-                SmsState::Ready { .. } => "Text messages: reconnecting".to_owned(),
+                SmsState::NotConnected => "Not connected",
+                SmsState::Locked => "Locked. Unlock it with your recovery kit below.",
+                SmsState::Ready { live: true, .. } => "On",
+                SmsState::Ready { .. } => "Reconnecting",
             };
             let email = match &state.email {
-                EmailState::NotConnected => "Email: not connected".to_owned(),
-                EmailState::Connecting => "Email: connecting".to_owned(),
-                EmailState::Listening { address } => format!("Email: codes sent to {address}"),
+                EmailState::NotConnected => "Not connected".to_owned(),
+                EmailState::Connecting => "Connecting".to_owned(),
+                EmailState::Listening { address } => format!("Codes sent to {address}"),
             };
-            account = account
-                .child(Self::note(texts, cx))
-                .child(Self::note(email, cx));
+            page = page
+                .child(
+                    choice(
+                        "texts",
+                        "icons/message-square.svg",
+                        "Text messages",
+                        Some(texts.into()),
+                        look,
+                    )
+                    .on_click(|_, _, cx| cx.open_url(TEXT_MESSAGES)),
+                )
+                .child(fact("email", "icons/mail.svg", "Email", email, look));
         }
         let problems = [
             &state.errors.sign_in,
@@ -381,216 +1370,395 @@ impl Render for Settings {
             &state.errors.vault,
             &state.errors.storage,
         ];
-        for problem in problems.into_iter().flatten() {
-            account = account.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().danger)
-                    .child(problem.clone()),
-            );
+        for why in problems.into_iter().flatten() {
+            page = page.child(problem(why.clone(), look));
         }
-        account = account.children(self.outcome("account", cx));
+        page = page.children(self.outcome("account", look));
 
-        let mut browser = Self::section("Browser extension", cx);
+        // The recovery words only matter while text messages are locked.
+        if matches!(state.sms, SmsState::Locked) {
+            page = page
+                .child(heading("Recovery", look))
+                .child(
+                    choice(
+                        "kit",
+                        "icons/lock.svg",
+                        "Choose recovery kit PDF…",
+                        Some("Unlocks text message codes on this computer".into()),
+                        look,
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| Self::unlock_with_kit(cx))),
+                )
+                .child(labelled(
+                    "Or enter its 12 recovery words",
+                    Input::new(&self.words),
+                ))
+                .child(
+                    Button::new("unlock")
+                        .label("Unlock with words")
+                        .on_click(cx.listener(|this, _, window, cx| this.unlock(window, cx))),
+                );
+        }
+        page = page.children(self.outcome("recovery", look));
+
+        page = page.child(heading("Browser extension", look));
         for (index, request) in state.requests.iter().enumerate() {
             let (allow, deny) = (request.id.clone(), request.id.clone());
-            browser = browser.child(
-                Self::item(
-                    format!("Allow {} to connect?", browser_name(request.kind)),
-                    "Its pAutofill extension asked just now. Allow it only if that was you.",
-                    cx,
-                )
-                .child(
-                    div()
-                        .h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new(("allow", index))
-                                .primary()
-                                .label("Allow")
-                                .on_click(move |_, _, cx| {
+            page = page.child(
+                row(("request", index), look)
+                    .p(px(10.))
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(160.))
+                            .flex()
+                            .flex_col()
+                            .child(format!("Allow {} to connect?", browser_name(request.kind)))
+                            .child(note("Allow it only if you asked just now.", look)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .child(
+                                Button::new(("allow", index))
+                                    .primary()
+                                    .label("Allow")
+                                    .on_click(move |_, _, cx| {
+                                        if let Some(backend) = service(cx) {
+                                            backend.approve(&allow, true);
+                                        }
+                                    }),
+                            )
+                            .child(Button::new(("deny", index)).label("Deny").on_click(
+                                move |_, _, cx| {
                                     if let Some(backend) = service(cx) {
-                                        backend.approve(&allow, true);
+                                        backend.approve(&deny, false);
                                     }
-                                }),
-                        )
-                        .child(Button::new(("deny", index)).label("Deny").on_click(
-                            move |_, _, cx| {
-                                if let Some(backend) = service(cx) {
-                                    backend.approve(&deny, false);
-                                }
-                            },
-                        )),
-                ),
+                                },
+                            )),
+                    ),
             );
         }
         for (index, linked) in state.browsers.iter().enumerate() {
             let id = linked.id.clone();
-            browser = browser.child(
-                Self::item(browser_name(linked.kind), "Connected", cx).child(
-                    Button::new(("disconnect", index))
-                        .label("Disconnect")
-                        .on_click(move |_, _, cx| {
-                            if let Some(backend) = service(cx) {
-                                backend.disconnect_browser(&id);
-                            }
-                        }),
-                ),
-            );
-        }
-        if let Some(problem) = &state.errors.bridge {
-            browser = browser.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().danger)
-                    .child(problem.clone()),
-            );
-        }
-        browser = browser
-            .child(Self::note(
-                "With the pAutofill extension installed, open its Settings and choose Connect \
-                 desktop app. A request to allow it appears here. Whichever is signed in shares \
-                 its sign-in with the other.",
-                cx,
-            ))
-            .child(
-                div()
-                    .h_flex()
-                    .gap_2()
+            page = page.child(
+                row(("browser", index), look)
+                    .gap(px(12.))
+                    .p(px(10.))
                     .child(
-                        Button::new("chrome")
-                            .label("Get it for Chrome")
-                            .on_click(|_, _, cx| cx.open_url(CHROME_STORE)),
+                        svg()
+                            .path("icons/monitor.svg")
+                            .size(px(18.))
+                            .text_color(look.ink),
                     )
-                    .child(
-                        Button::new("firefox")
-                            .label("Get it for Firefox")
-                            .on_click(|_, _, cx| cx.open_url(FIREFOX_STORE)),
-                    ),
-            );
-
-        let mut authenticator = Self::section("Authenticator", cx);
-        for (index, entry) in state.authenticators.iter().enumerate() {
-            let id = entry.id.clone();
-            authenticator = authenticator.child(
-                Self::item(
-                    entry.name.clone(),
-                    entry.account.clone().unwrap_or_default(),
-                    cx,
-                )
-                .child(Button::new(("remove", index)).label("Remove").on_click(
-                    move |_, _, cx| {
-                        if let Some(backend) = service(cx) {
-                            backend.remove_entry(&id);
-                        }
-                    },
-                )),
-            );
-        }
-        authenticator = authenticator
-            .child(Self::note(
-                format!(
-                    "Add the setup key or link a site gives you when you turn on two-step \
-                     sign-in. Its codes then appear in the picker. {} of {} used.",
-                    state.counts.authenticators, state.counts.authenticator_limit
-                ),
-                cx,
-            ))
-            .child(Input::new(&self.title))
-            .child(Input::new(&self.secret))
-            .child(
-                div().h_flex().child(
-                    Button::new("add-entry")
-                        .primary()
-                        .label("Add authenticator")
-                        .on_click(cx.listener(|this, _, window, cx| this.add_entry(window, cx))),
-                ),
-            )
-            .children(self.outcome("authenticator", cx));
-
-        div()
-            .id("settings")
-            .size_full()
-            .overflow_y_scroll()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .child(
-                div()
-                    .v_flex()
-                    .gap_4()
-                    .p_5()
                     .child(
                         div()
-                            .h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(img(super::picker::logo()).size(px(40.)).rounded(px(10.)))
-                            .child(
-                                div()
-                                    .v_flex()
-                                    .child(
-                                        div()
-                                            .text_lg()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child("pAutofill"),
-                                    )
-                                    .child(Self::note(
-                                        format!("Press {SHORTCUT} in any app to fill a code."),
-                                        cx,
-                                    )),
-                            ),
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(browser_name(linked.kind))
+                            .child(note("Connected", look)),
                     )
-                    .when(cfg!(target_os = "macos") && !can_type, |page| {
-                        page.child(
-                            Self::section("Allow pAutofill to type codes", cx)
-                                .child(Self::note(
-                                    "macOS asks for Accessibility permission before an app may \
-                                     type into another app or see which field you are in.",
-                                    cx,
-                                ))
-                                .child(div().h_flex().child(
-                                    Button::new("accessibility")
-                                        .primary()
-                                        .label("Open Accessibility settings")
-                                        .on_click(|_, _, _| platform::request_typing_permission()),
-                                )),
-                        )
+                    .child(
+                        Button::new(("disconnect", index))
+                            .label("Disconnect")
+                            .on_click(move |_, _, cx| {
+                                if let Some(backend) = service(cx) {
+                                    backend.disconnect_browser(&id);
+                                }
+                            }),
+                    ),
+            );
+        }
+        if let Some(why) = &state.errors.bridge {
+            page = page.child(problem(why.clone(), look));
+        }
+        page.child(
+            choice(
+                "chrome",
+                "icons/external-link.svg",
+                "Get it for Chrome",
+                Some("Chrome, Edge, Brave and other Chromium browsers".into()),
+                look,
+            )
+            .on_click(|_, _, cx| cx.open_url(CHROME_STORE)),
+        )
+        .child(
+            choice(
+                "firefox",
+                "icons/external-link.svg",
+                "Get it for Firefox",
+                None,
+                look,
+            )
+            .on_click(|_, _, cx| cx.open_url(FIREFOX_STORE)),
+        )
+        .child(note(
+            "In the extension's Settings, choose Connect desktop app, then allow it here. \
+             Whichever is signed in shares its sign-in with the other.",
+            look,
+        ))
+        .child(heading("Picker", look))
+        .child(fact(
+            "shortcut",
+            "icons/key.svg",
+            "Shortcut",
+            match crate::Shortcuts::picker(cx) {
+                Some(shortcut) => format!("Press {shortcut} in any app to fill a code."),
+                None => format!(
+                    "Other apps hold all of pAutofill's shortcuts. Quit the one that uses {} \
+                     and open pAutofill again.",
+                    crate::PICKER_SHORTCUTS
+                        .map(|(_, _, mac, other)| if cfg!(target_os = "macos") {
+                            mac
+                        } else {
+                            other
+                        })
+                        .join(" or ")
+                ),
+            },
+            look,
+        ))
+        .child(heading("Help", look))
+        .child(
+            choice(
+                "guide",
+                "icons/external-link.svg",
+                "Guide",
+                Some("How pAutofill works, step by step".into()),
+                look,
+            )
+            .on_click(|_, _, cx| cx.open_url(GUIDE)),
+        )
+    }
+
+    /// The accounts an import found: how many, the free places on the plan, and each account
+    /// with its title and, when there are several, a tick box. Only as many as fit start ticked.
+    fn found_list(&self, batch: &Batch, look: Look, cx: &mut Context<Self>) -> Div {
+        let count = batch.entries.len();
+        let chosen = batch.chosen();
+        let room = room(cx);
+        let mut head = if count == 1 {
+            "1 account found".to_owned()
+        } else {
+            format!("{count} accounts found")
+        };
+        if batch.skipped > 0 {
+            let _ = write!(head, " · {} skipped", batch.skipped);
+        }
+        if let Some((slots, limit)) = room {
+            let slots_text = if slots == 1 {
+                "1 slot".to_owned()
+            } else {
+                format!("{slots} slots")
+            };
+            let _ = write!(head, " · {slots_text} left of {limit}");
+        }
+        let over = room.filter(|&(slots, _)| chosen > slots || slots == 0);
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for (index, name) in batch.names.iter().enumerate() {
+            let keep = batch.keep[index];
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .when(count > 1, |line| {
+                        line.child(Checkbox::new(("keep", index)).checked(keep).on_click(
+                            cx.listener(move |this, checked: &bool, _, cx| {
+                                if let Some(batch) = &mut this.found {
+                                    batch.keep[index] = *checked;
+                                }
+                                cx.notify();
+                            }),
+                        ))
                     })
-                    .child(account)
-                    .child(browser)
-                    .child(authenticator)
-                    // The recovery words only matter while text messages are locked.
-                    .when(matches!(state.sms, SmsState::Locked), |page| {
-                        page.child(
-                            Self::section("Recovery", cx)
-                                .child(Self::note(
-                                    "Choose your recovery kit PDF, or enter its 12 recovery words, \
-                                     to unlock text message codes on this computer.",
-                                    cx,
-                                ))
-                                .child(div().h_flex().child(
-                                    Button::new("kit")
-                                        .primary()
-                                        .label("Choose recovery kit PDF…")
-                                        .on_click(cx.listener(|_, _, _, cx| {
-                                            Self::unlock_with_kit(cx);
-                                        })),
-                                ))
-                                .child(Input::new(&self.words))
-                                .child(div().h_flex().child(
-                                    Button::new("unlock").label("Unlock with words").on_click(
-                                        cx.listener(|this, _, window, cx| this.unlock(window, cx)),
-                                    ),
-                                ))
-                                .children(self.outcome("recovery", cx)),
-                        )
-                    })
-                    .children(
-                        (!matches!(state.sms, SmsState::Locked))
-                            .then(|| self.outcome("recovery", cx))
-                            .flatten(),
+                    .child(div().flex_1().child(Input::new(name).disabled(!keep))),
+            );
+        }
+        let message = over.map(|(slots, limit)| {
+            let rule = pautofill_core::totp::limit_message(limit);
+            if slots > 0 {
+                format!("Choose up to {slots}. {rule}")
+            } else {
+                rule.to_owned()
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(look.muted)
+                    .child(
+                        svg()
+                            .path("icons/check.svg")
+                            .size(px(14.))
+                            .text_color(look.muted),
+                    )
+                    .child(head),
+            )
+            .child(list)
+            .when(count > 1, |page| {
+                page.child(note("Rename or remove each account after adding.", look))
+            })
+            .children(
+                message
+                    .or_else(|| self.said.get("add").cloned())
+                    .map(|why| problem(why, look)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(10.))
+                    .pt(px(4.))
+                    .child(
+                        Button::new("add-found")
+                            .primary()
+                            .flex_1()
+                            .h(px(38.))
+                            .font_semibold()
+                            .disabled(over.is_some() || chosen == 0)
+                            .label(if chosen <= 1 {
+                                "Add authenticator".to_owned()
+                            } else {
+                                format!("Add {chosen} authenticators")
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.add_found(cx))),
+                    )
+                    .child(
+                        Button::new("cancel-found")
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.found = None;
+                                this.adding = false;
+                                cx.notify();
+                            })),
                     ),
             )
+    }
+
+    /// One tab: a Windows 11 selector bar item, underlined in the accent colour while chosen,
+    /// or a segment of a Mac segmented control.
+    fn tab_button(&self, tab: Tab, look: Look, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (id, icon, label) = match tab {
+            Tab::Codes => ("tab-codes", "icons/inbox.svg", "Codes"),
+            Tab::Authenticator => ("tab-auth", "icons/shield-check.svg", "Authenticator"),
+            Tab::Settings => ("tab-settings", "icons/settings.svg", "Settings"),
+        };
+        let chosen = self.tab == tab;
+        let colour = if chosen { look.ink } else { look.muted };
+        let item = div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .cursor_pointer()
+            .text_color(colour)
+            .child(svg().path(icon).size(px(16.)).text_color(colour))
+            .child(label)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.tab = tab;
+                cx.notify();
+            }));
+        if cfg!(target_os = "macos") {
+            return item
+                .flex_1()
+                .justify_center()
+                .py(px(3.))
+                .rounded(px(5.))
+                .text_size(px(12.))
+                .when(chosen, |item| item.bg(look.on).shadow_xs());
+        }
+        item.relative()
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(px(super::backdrop::CONTROL))
+            .when(chosen, |item| item.font_weight(FontWeight::SEMIBOLD))
+            .hover(move |style| style.bg(look.hover))
+            .when(chosen, |item| {
+                item.child(
+                    div()
+                        .absolute()
+                        .bottom(px(1.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(div().w(px(16.)).h(px(3.)).rounded(px(1.5)).bg(look.accent)),
+                )
+            })
+    }
+}
+
+impl Render for Settings {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = look(cx);
+        if let Some(welcome) = self.welcome(look, cx) {
+            return div()
+                .id("welcome-page")
+                .size_full()
+                .overflow_y_scroll()
+                .bg(look.paper)
+                .text_color(look.ink)
+                .child(welcome)
+                .into_any_element();
+        }
+        let body = match self.tab {
+            Tab::Codes => self.codes_tab(look, cx),
+            Tab::Authenticator => self.authenticator_tab(look, cx),
+            Tab::Settings => self.settings_tab(look, cx),
+        };
+        let tabs = [Tab::Codes, Tab::Authenticator, Tab::Settings]
+            .map(|tab| self.tab_button(tab, look, cx));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(look.paper)
+            .text_color(look.ink)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .px(px(12.))
+                    .pt(px(8.))
+                    .pb(px(4.))
+                    .map(|bar| {
+                        if cfg!(target_os = "macos") {
+                            bar.child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .gap(px(2.))
+                                    .p(px(2.))
+                                    .rounded(px(7.))
+                                    .bg(look.surface)
+                                    .children(tabs),
+                            )
+                        } else {
+                            bar.gap(px(2.)).children(tabs)
+                        }
+                    }),
+            )
+            .child(
+                div()
+                    .id("page")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(14.))
+                    .pt(px(6.))
+                    .pb(px(14.))
+                    .child(body),
+            )
+            .into_any_element()
     }
 }
 

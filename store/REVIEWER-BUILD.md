@@ -17,4 +17,4 @@ The extension directory contains the first-party JavaScript, HTML, CSS, artwork 
 
 ## Network access
 
-The add-on talks to Papamo services over HTTPS, to self-hosted pSMS servers the user enters, and on this computer only to `http://127.0.0.1`: port 47832 for the pSMS desktop app and, new in 0.9.0, port 47835 for the optional pAutofill desktop app (`extension/bridge.js`). Both are covered by the existing `http://127.0.0.1/*` host permission; no permission was added. The pAutofill app link starts only after the user chooses Connect desktop app in Settings and approves it in the app.
+The add-on talks to Papamo services over HTTPS, to self-hosted pVault servers the user enters, and on this computer only to `http://127.0.0.1`: port 47832 for the pVault desktop app and, new in 0.9.0, port 47835 for the optional pAutofill desktop app (`extension/bridge.js`). Both are covered by the existing `http://127.0.0.1/*` host permission; no permission was added. The pAutofill app link starts only after the user chooses Connect desktop app in Settings and approves it in the app.

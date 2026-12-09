@@ -183,6 +183,178 @@ pub fn frost(window: &Window, radius: f64) {
     }
 }
 
+/// How round a panel's corners are. Windows rounds every pop-up the same; the Mac's panels
+/// each have a radius of their own.
+pub const fn radius(mac: f32) -> f32 {
+    if cfg!(target_os = "windows") { 8. } else { mac }
+}
+
+/// How round the controls inside a panel are: rows, buttons and the search field.
+pub const CONTROL: f32 = if cfg!(target_os = "windows") { 4. } else { 8. };
+
+/// Whether the system draws a material behind a panel. Where it does not (Windows 10), the
+/// panel is opened opaque and paints a plain colour of its own.
+pub fn has_material() -> bool {
+    #[cfg(target_os = "windows")]
+    return crate::platform::build() >= 22621;
+    #[cfg(not(target_os = "windows"))]
+    true
+}
+
+/// What a panel's window is opened with so the material shows through what GPUI draws.
+pub fn panel() -> gpui_kit::WindowBackgroundAppearance {
+    use gpui_kit::WindowBackgroundAppearance as Background;
+    if !cfg!(target_os = "windows") {
+        Background::Transparent
+    } else if has_material() {
+        // Opened as Mica, which `install` then swaps for the acrylic of flyouts and menus.
+        Background::MicaBackdrop
+    } else {
+        Background::Opaque
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win {
+    use gpui_kit::Window;
+    use std::ffi::c_void;
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Graphics::Dwm::{
+            DWMNCRP_DISABLED, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+            DWMWA_NCRENDERING_POLICY, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
+        },
+        System::Threading::{AttachThreadInput, GetCurrentThreadId},
+        UI::{
+            Input::KeyboardAndMouse::SetFocus,
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::{
+                GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
+                MA_NOACTIVATE, SetForegroundWindow, SetWindowLongPtrW, WM_MOUSEACTIVATE,
+                WS_EX_NOACTIVATE,
+            },
+        },
+    };
+
+    fn native(window: &Window) -> Option<HWND> {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let handle = HasWindowHandle::window_handle(window).ok()?;
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return None;
+        };
+        Some(HWND(handle.hwnd.get() as *mut c_void))
+    }
+
+    /// Makes the window a flyout as Windows 11 draws its own: acrylic behind what GPUI
+    /// draws, with the system's rounded corners, hairline border and shadow.
+    pub fn install(window: &Window, _radius: f64) {
+        let Some(native) = native(window) else {
+            return;
+        };
+        let set = |attribute, value: i32| {
+            // SAFETY: the window is GPUI's live one, and each attribute set here takes a
+            // 32-bit value. Windows 10 does not know them and refuses, which is ignored.
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    native,
+                    attribute,
+                    (&raw const value).cast(),
+                    size_of::<i32>() as u32,
+                );
+            }
+        };
+        set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0);
+        set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0);
+    }
+
+    /// Makes a window nothing but what GPUI draws in it: square, with no border or shadow
+    /// from the system. Used for the picker, which draws its own panel, arrow and shadow.
+    pub fn bare(window: &Window) {
+        let Some(native) = native(window) else {
+            return;
+        };
+        let set = |attribute, value: u32| {
+            // SAFETY: as in `install`.
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    native,
+                    attribute,
+                    (&raw const value).cast(),
+                    size_of::<u32>() as u32,
+                );
+            }
+        };
+        set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
+        set(DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+        // No shadow or frame drawn outside the client area.
+        set(DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED.0 as u32);
+    }
+
+    /// Brings the window forward with the keyboard. GPUI's own way presses Alt to be allowed
+    /// to, which the app in front takes as a press of its own and opens its menu's key tips,
+    /// so a code typed into it afterwards goes to the menu. Joining the input of the window in
+    /// front for a moment gives the same permission without a key press.
+    pub fn take_keyboard(window: &Window) {
+        let Some(native) = native(window) else {
+            return;
+        };
+        // SAFETY: plain window calls on GPUI's live window from its own thread; the input
+        // queues are joined only for the call in between and always separated again.
+        unsafe {
+            if SetForegroundWindow(native).as_bool() {
+                return;
+            }
+            let mine = GetCurrentThreadId();
+            let theirs = GetWindowThreadProcessId(GetForegroundWindow(), None);
+            let joined =
+                theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true).as_bool();
+            let _ = SetForegroundWindow(native);
+            let _ = SetFocus(Some(native));
+            if joined {
+                let _ = AttachThreadInput(mine, theirs, false);
+            }
+        }
+    }
+
+    /// Keeps a click in this window from taking the keyboard away from the window that has
+    /// it.
+    pub fn passive(window: &Window) {
+        let Some(native) = native(window) else {
+            return;
+        };
+        // SAFETY: the window is GPUI's live one, on its own thread. The subclass procedure
+        // lives as long as the program and goes with the window when it is destroyed.
+        unsafe {
+            let style = GetWindowLongPtrW(native, GWL_EXSTYLE);
+            SetWindowLongPtrW(native, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
+            let _ = SetWindowSubclass(native, Some(stay_passive), 1, 0);
+        }
+    }
+
+    /// GPUI answers every click by taking the keyboard; this answers first.
+    unsafe extern "system" fn stay_passive(
+        window: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if message == WM_MOUSEACTIVATE {
+            return LRESULT(MA_NOACTIVATE as isize);
+        }
+        // SAFETY: passes on exactly what this procedure was called with.
+        unsafe { DefSubclassProc(window, message, wparam, lparam) }
+    }
+}
+#[cfg(target_os = "windows")]
+pub use win::{bare, install, passive, take_keyboard};
+
+/// Only Windows needs asking: elsewhere a window opened with focus has the keyboard.
+#[cfg(not(target_os = "windows"))]
+pub fn take_keyboard(_window: &Window) {}
+
 #[cfg(not(target_os = "macos"))]
 pub fn native_window(_window: &Window) -> Option<usize> {
     None
@@ -191,14 +363,14 @@ pub fn native_window(_window: &Window) -> Option<usize> {
 #[cfg(not(target_os = "macos"))]
 pub fn adopt(_window: &Window, _child: usize) {}
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn passive(_window: &Window) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn frost(_window: &Window, _radius: f64) {}
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn install(_window: &Window, _radius: f64) {}
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn bare(_window: &Window) {}

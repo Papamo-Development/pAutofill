@@ -1,4 +1,4 @@
-//! pSMS codes: the recent sealed messages, the arrival event stream and the archive sealing,
+//! pVault codes: the recent sealed messages, the arrival event stream and the archive sealing,
 //! as `extension/background.js` uses them.
 //!
 //! A message is sealed with AES-GCM under the archive key's raw ASCII bytes (32 characters, not
@@ -19,14 +19,14 @@ pub const RECENT_TIMEOUT: Duration = Duration::from_secs(4);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(35);
 const FRAME_LIMIT: usize = 4096;
 
-/// Failures talking to pSMS or opening a message.
+/// Failures talking to pVault or opening a message.
 #[derive(Debug, thiserror::Error)]
 pub enum SmsError {
-    #[error("pSMS answered with HTTP {0}")]
+    #[error("pVault answered with HTTP {0}")]
     Status(u16),
-    #[error("pSMS did not answer with an event stream")]
+    #[error("pVault did not answer with an event stream")]
     NotEventStream,
-    #[error("pSMS sent an unexpected response")]
+    #[error("pVault sent an unexpected response")]
     Malformed,
     #[error("the event stream went quiet")]
     Idle,
@@ -34,7 +34,7 @@ pub enum SmsError {
     Locked,
     #[error(transparent)]
     Oversized(#[from] sse::Oversized),
-    #[error("could not reach pSMS")]
+    #[error("could not reach pVault")]
     Http(#[from] reqwest::Error),
 }
 
@@ -96,7 +96,7 @@ pub fn open(key: &str, body_b64: &str) -> Result<Message, SmsError> {
     serde_json::from_str(&js::text_decode(&clear)).map_err(|_| SmsError::Locked)
 }
 
-/// Seals a message the way pSMS clients do. For tests and tools; the app only reads.
+/// Seals a message the way pVault clients do. For tests and tools; the app only reads.
 pub fn seal(key: &[u8; 32], nonce: &[u8; 12], clear_json: &str) -> String {
     let mut out = nonce.to_vec();
     out.extend(crypto::seal(key, nonce, clear_json.as_bytes()));
@@ -194,7 +194,7 @@ mod tests {
     use super::*;
 
     const KEY: &str = "0123456789abcdef0123456789abcdef";
-    /// The vector shared with pSMS (`psms/src/decrypt.rs`) and pSMS for Android.
+    /// The vector shared with pVault (`psms/src/decrypt.rs`) and pVault for Android.
     const VECTOR: &str = "BwcHBwcHBwcHBwcHz6CEYmH2IVFv9g+9h0Z7WI+43QX0vBgrtzCNMfclUQclJZwNHE+7RAkYLsR2nKNvc6lSCd+dSpHAtdwm5w==";
 
     #[test]
@@ -211,7 +211,7 @@ mod tests {
             ),
             VECTOR
         );
-        assert!(!format!("{m:?}").contains("pSMS test"));
+        assert!(!format!("{m:?}").contains("pVault test"));
     }
 
     #[test]

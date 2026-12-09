@@ -1,6 +1,7 @@
 //! The small offer shown beside the focused field when a code arrives, as the extension shows
 //! under a field on a web page. It never takes the keyboard: a click types the code.
 use crate::platform;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
 
@@ -37,15 +38,17 @@ struct Mini {
 pub fn show(offer: Offer, cx: &mut App) {
     dismiss(cx);
     let code = offer.code.clone();
+    let (bounds, display) = place(cx);
     let opened = cx.open_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(place(cx))),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,
             kind: WindowKind::PopUp,
             focus: false,
             is_movable: false,
             is_resizable: false,
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: super::backdrop::panel(),
+            display_id: display,
             ..Default::default()
         },
         |window, cx| {
@@ -142,17 +145,22 @@ fn close(window: &mut Window, cx: &mut App) {
     crate::Shortcuts::hold_tab(false, cx);
 }
 
-fn place(cx: &App) -> Bounds<Pixels> {
+fn place(cx: &App) -> (Bounds<Pixels>, Option<DisplayId>) {
     const GAP: f32 = 4.;
     const EDGE: f32 = 6.;
+    // Windows measures a window's place by its display's own scale, so it is told which
+    // display that is; the Mac's coordinates are the same on every display.
+    let named = |display: &std::rc::Rc<dyn PlatformDisplay>| {
+        cfg!(target_os = "windows").then(|| display.id())
+    };
     let size = size(px(WIDTH), px(HEIGHT));
     let found = platform::focused_field().and_then(|field| {
         let at = point(px(field.x as f32), px(field.y as f32));
-        let screen = cx
+        let display = cx
             .displays()
             .into_iter()
-            .map(|display| display.visible_bounds())
-            .find(|bounds| bounds.contains(&at))?;
+            .find(|display| display.visible_bounds().contains(&at))?;
+        let screen = display.visible_bounds();
         let below = at.y + px(field.height as f32 + GAP);
         let y = if below + size.height <= screen.bottom() {
             below
@@ -162,19 +170,23 @@ fn place(cx: &App) -> Bounds<Pixels> {
         let x =
             at.x.min(screen.right() - size.width - px(EDGE))
                 .max(screen.left() + px(EDGE));
-        Some(Bounds::new(point(x, y), size))
+        Some((Bounds::new(point(x, y), size), named(&display)))
     });
     found.unwrap_or_else(|| {
-        // With no field to sit under, it goes where the system's own notices appear.
-        let screen = cx
-            .primary_display()
+        // With no field to sit under, it goes where the system's own notices appear: the
+        // top corner on the Mac, the bottom one on Windows.
+        let display = cx.primary_display();
+        let screen = display
+            .as_ref()
             .map(|display| display.visible_bounds())
             .unwrap_or_default();
-        let corner = point(
-            screen.right() - size.width - px(16.),
-            screen.top() + px(16.),
-        );
-        Bounds::new(corner, size)
+        let y = if cfg!(target_os = "windows") {
+            screen.bottom() - size.height - px(16.)
+        } else {
+            screen.top() + px(16.)
+        };
+        let corner = point(screen.right() - size.width - px(16.), y);
+        (Bounds::new(corner, size), display.as_ref().and_then(named))
     })
 }
 
@@ -189,21 +201,15 @@ fn spaced(code: &str) -> String {
 
 impl Render for Mini {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        let (ink, muted, tint, row, chosen) = if dark {
-            (
-                0xffffff_u32,
-                0xffff_ffb3_u32,
-                0x0000_0073_u32,
-                0xffff_ff14_u32,
-                0xffff_ff3d_u32,
-            )
-        } else {
-            (0x16181d, 0x1618_1db3, 0xffff_ff8c, 0xffff_ff59, 0xffff_ffe6)
-        };
+        let windows = cfg!(target_os = "windows");
+        let super::picker::Colours {
+            ink,
+            muted,
+            tint,
+            row,
+            chosen,
+            ..
+        } = super::picker::colours(window);
         let code = self.offer.code.clone();
         let hint = if platform::can_type() {
             format!("{} · ⇥ {TAB_KEY} to fill", self.offer.kind)
@@ -217,8 +223,14 @@ impl Render for Mini {
             .flex()
             .items_center()
             .gap_2()
-            .rounded(px(14.))
+            .rounded(px(super::backdrop::radius(14.)))
             .bg(rgba(tint))
+            // Windows sets body text at 14 pixels in its own typeface.
+            .when(windows, |offer| {
+                offer
+                    .text_size(px(14.))
+                    .font_family("Segoe UI Variable Text")
+            })
             .hover(|style| style.bg(rgba(row)))
             .text_color(rgb(ink))
             .cursor_pointer()
@@ -246,8 +258,8 @@ impl Render for Mini {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
-                    .bg(rgba(row))
+                    .rounded(px(if windows { super::backdrop::CONTROL } else { 9. }))
+                    .bg(rgba(if windows { 0 } else { row }))
                     .hover(|style| style.bg(rgba(chosen)))
                     .on_click(|_, window, cx| {
                         cx.stop_propagation();

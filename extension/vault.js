@@ -1,4 +1,4 @@
-// Only the extension worker loads this script. The recovery kit is unlocked by pSMS.
+// Only the extension worker loads this script. The recovery kit is unlocked by pVault.
 const authVault = (() => {
   const endpoint="https://autofill.papamo.dev/v1/authenticator-vault?format=2";
   const encoder=new TextEncoder();
@@ -82,26 +82,49 @@ const authVault = (() => {
       await authenticator.applySync(owner,portable,restored,nextBase,baseKey);
     return changed;
   }
-  async function synchronize(enable=false){
-    return navigator.locks.request("authenticator-writes",async()=>{
-      const {pair,autofillAccount:a}=await api.storage.session.get(["pair","autofillAccount"]);
-      if(!a || a.expires<=Date.now())return "Sign in to Papamo to sync.";
-      const pref="authVaultEnabled:"+a.subject;
-      if(!enable && !(await api.storage.local.get(pref))[pref])return "";
+  // A self-hosted pVault keeps its vault at <server>/authenticator-vault, sealed with this salt in
+  // place of an account.
+  const selfHostedSalt="psms";
+  function selfHostedEndpoint(server){
+    return server.replace(/\/+$/,"")+"/authenticator-vault?format=2";
+  }
+  // Where this browser's authenticators sync: Papamo's vault for a signed-in account, or the
+  // connected self-hosted pVault server for the device's own ("local") authenticators.
+  async function target(){
+    const {pair,autofillAccount:a}=await api.storage.session.get(["pair","autofillAccount"]);
+    if(a && a.expires>Date.now()){
       if(!pair?.personalKit || pair.subject!==a.subject || pair.server!=="https://na.sms.papamo.dev/free/v1" || pair.key?.length!==32)
-        return "Connect this account’s pSMS inbox and unlock its recovery kit in setup.";
-      const request=(options={})=>fetch(endpoint,{...options,credentials:"omit",redirect:"error",cache:"no-store",
-        headers:{Authorization:"Bearer "+a.token,"Content-Type":"application/json"},signal:AbortSignal.timeout(12000)});
-      const key=await vaultKey(pair.key,a.subject);
-      const current=await snapshot(a.subject), {all,portable}=current;
-      const base=await authenticator.baseline(a.subject);
+        return "Connect this account’s pVault inbox and unlock its recovery kit in setup.";
+      return {owner:a.subject,salt:a.subject,pairKey:pair.key,url:endpoint,token:a.token,
+        same:latest=>latest.autofillAccount?.token===a.token && latest.pair?.key===pair.key && latest.pair?.subject===a.subject,
+        plan:limit=>limit===5 || limit===5000, over:authenticator.limitMessage};
+    }
+    if(pair?.token && !pair.subject && pair.key?.length===32 && /^https?:\/\//.test(pair.server??""))
+      return {owner:"local",salt:selfHostedSalt,pairKey:pair.key,url:selfHostedEndpoint(pair.server),token:pair.token,selfHosted:true,
+        same:latest=>!latest.autofillAccount && latest.pair?.token===pair.token && latest.pair?.key===pair.key && latest.pair?.server===pair.server,
+        plan:limit=>Number.isSafeInteger(limit) && limit>0,
+        over:limit=>"Your pVault server holds up to "+limit.toLocaleString("en-US")+" authenticators. Remove one before adding more."};
+    return "Sign in to Papamo, or connect your own pVault server, to sync.";
+  }
+  // A signed-in Papamo account always syncs, and so does a connected self-hosted pVault.
+  async function synchronize(){
+    return navigator.locks.request("authenticator-writes",async()=>{
+      const to=await target();
+      if(typeof to==="string")return to;
+      const request=(options={})=>fetch(to.url,{...options,credentials:"omit",redirect:"error",cache:"no-store",
+        headers:{Authorization:"Bearer "+to.token,"Content-Type":"application/json"},signal:AbortSignal.timeout(12000)});
+      const key=await vaultKey(to.pairKey,to.salt);
+      const current=await snapshot(to.owner), {all,portable}=current;
+      const base=await authenticator.baseline(to.owner);
       for(let attempt=0;attempt<3;attempt++){
         const response=await request();
+        if(to.selfHosted && response.status===404)return "Update your pVault server to sync authenticators.";
+        if(to.selfHosted && response.status===401)return "Your pVault browser token was refused. Reconnect your server.";
         if(response.status===403)return "Sync is unavailable for this account on the connected server.";
         if(response.status===401)return "Sign in again to sync.";
         if(!response.ok)throw Error();
         const {revision,ciphertext,items,limit}=await response.json();
-        if(limit!==5 && limit!==5000)return "Update the sync server before syncing this version.";
+        if(!to.plan(limit))return "Update the sync server before syncing this version.";
         let remote=[];
         if(revision || ciphertext){
           try {
@@ -114,27 +137,25 @@ const authVault = (() => {
               if(new Set(remote.map(row=>row.id)).size!==remote.length)throw Error();
             }else remote=await unseal(key,ciphertext);
           }
-          catch {return "Could not unlock the backup. Reconnect with the original pSMS recovery kit.";}
+          catch {return "Could not unlock the backup. Reconnect with the original pVault recovery kit.";}
         }
         const merged=await merge(current.local,remote,base);
-        if(merged.length+all.length-portable.length>limit)return authenticator.limitMessage(limit);
+        if(merged.length+all.length-portable.length>limit)return to.over(limit);
         const restored=await restore(current,merged);
-        const latest=await api.storage.session.get(["pair","autofillAccount"]);
-        if(latest.autofillAccount?.token!==a.token || latest.pair?.key!==pair.key || latest.pair?.subject!==a.subject)return "Account changed. Try again.";
+        if(!to.same(await api.storage.session.get(["pair","autofillAccount"])))return "Account changed. Try again.";
         if(!revision || JSON.stringify(merged)!==JSON.stringify(remote)){
           const encrypted=await Promise.all(merged.map(row=>seal(key,[row])));
           const put=await request({method:"PUT",body:JSON.stringify({revision,items:encrypted})});
           if(put.status===413)return "The encrypted vault exceeds the sync size limit.";
-          if(put.status===422)return authenticator.limitMessage(limit);
+          if(put.status===422)return to.over(limit);
           if(put.status===409)continue;
           if(!put.ok)throw Error();
         }
-        await settle(a.subject,current,merged,restored,base);
-        if(enable)await api.storage.local.set({[pref]:true});
+        await settle(to.owner,current,merged,restored,base);
         return "Synced "+merged.length+" authenticator(s)."+(all.length>portable.length?" "+(all.length-portable.length)+" local-only.":"");
       }
       return "Another device is updating the vault. Try again.";
     });
   }
-  return {synchronize,vaultKey,seal,unseal,merge,hashes,validRows,snapshot,restore,settle};
+  return {synchronize,target,selfHostedEndpoint,vaultKey,seal,unseal,merge,hashes,validRows,snapshot,restore,settle};
 })();

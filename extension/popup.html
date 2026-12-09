@@ -20,20 +20,35 @@
     </section>
 </div>
     <div id="auth-pane" class="panel" role="tabpanel" aria-labelledby="tab-auth" hidden>
-      <div class="auth-heading"><h2>Authenticator</h2><button id="auth-add" aria-label="Add authenticator" title="Add authenticator">+</button></div><ul id="auth-list"></ul>
+      <div class="auth-heading"><h2>Authenticator</h2>
+        <div class="auth-menu-anchor">
+          <button id="auth-add" aria-label="Add authenticator" title="Add authenticator" aria-haspopup="menu" aria-expanded="false" aria-controls="auth-menu"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#plus"></use></svg></button>
+          <div id="auth-menu" class="auth-menu" role="menu" aria-label="Add authenticator" hidden>
+            <button type="button" role="menuitem" id="auth-create"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#edit"></use></svg>Create</button>
+            <button type="button" role="menuitem" id="auth-import"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#upload"></use></svg>Import QR</button>
+            <button type="button" role="menuitem" id="scan-page"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#scan"></use></svg>Scan this page</button>
+          </div>
+          <input id="qr" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,.json,.2fas,.txt,.csv,.1pux">
+        </div>
+      </div><ul id="auth-list"></ul>
       <form id="auth-form" hidden>
         <div class="auth-fields">
-        <label>Title<input id="auth-title" maxlength="120" placeholder="e.g. Work account"></label>
-        <label>Setup key or authenticator link<input id="auth-secret" type="password" autocomplete="off" spellcheck="false"></label>
-        <button type="button" class="secondary" id="scan-page">Scan this page for a QR code</button>
-        <label>Or import QR images or a backup<input id="qr" type="file" multiple accept="image/png,image/jpeg,image/webp,.json,.2fas,.txt,.csv,.1pux"></label>
+        <div id="auth-found" class="auth-found" aria-live="polite" hidden>
+          <div class="auth-found-head"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#check"></use></svg><span></span></div>
+          <ol id="auth-found-list"></ol>
+          <p id="auth-found-note" hidden>Link sites to each account after adding.</p>
+        </div>
+        <label id="auth-secret-label">Setup key or link
+          <span class="key-row"><input id="auth-secret" type="password" autocomplete="off" spellcheck="false"><button type="button" id="auth-secret-qr" aria-label="Read a QR image" title="Read a QR image"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#scan"></use></svg></button></span>
+        </label>
+        <input id="auth-secret-file" type="file" hidden accept="image/png,image/jpeg,image/webp">
+        <label id="auth-title-label">Title<input id="auth-title" maxlength="120" placeholder="e.g. Work account"></label>
         <fieldset id="auth-timing" class="auth-timing">
           <legend>Code settings</legend>
           <label>Digits<select name="digits"><option selected>6</option><option>7</option><option>8</option></select></label>
           <label>Period (seconds)<input name="period" type="number" min="1" max="3600" step="1" required value="30"></label>
         </fieldset>
         <div id="auth-sites"></div>
-        <label class="export-choice"><input type="checkbox" id="allow-export">Allow encrypted sync and export</label>
         </div>
         <div class="auth-footer"><p id="import-error" role="alert"></p>
           <div class="form-actions"><button class="primary">Add authenticator</button><button type="button" id="auth-cancel">Cancel</button></div>
@@ -47,31 +62,30 @@
         <li id="email-section"><button class="choice" id="email"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#external-link"></use></svg>Continue setup</button></li>
         <li><button class="choice" id="copy-alias" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#copy"></use></svg>Copy email alias</button></li>
         <li><button class="choice" id="manage-inboxes" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#mail"></use></svg>Manage email inboxes</button></li>
-        <li id="vault-settings" hidden><button class="choice" id="vault-sync"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#shield-check"></use></svg><span id="vault-label">Enable encrypted authenticator sync</span></button>
-          <small>Uses your pSMS recovery kit. Only accounts enabled for export can sync.</small>
-          <button id="pause-sync" type="button" class="quiet" hidden>Pause sync on this device</button>
+        <li id="vault-settings" hidden><button class="choice" id="vault-sync"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#shield-check"></use></svg><span id="vault-label">Sync authenticators now</span></button>
+          <small>Uses your pVault recovery kit. Only accounts enabled for export can sync.</small>
           <p role="status" id="vault-status"></p></li>
         <li><button class="choice" id="export-auth" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#download"></use></svg>Export authenticators</button></li>
         <li id="desktop-app" hidden><button class="choice" id="bridge"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#settings"></use></svg><span><span id="bridge-label">Connect desktop app</span><small id="bridge-state"></small></span></button></li>
         <li id="signed-in" hidden><a class="choice" href="https://www.papamo.dev/sms/inbox" target="_blank" rel="noreferrer"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#message-square"></use></svg><span>Text messages<small id="who"></small></span></a></li>
         <li id="site" hidden><button id="enable" class="choice">Turn on for this site</button></li>
-        <li><button id="lock" class="choice" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#logout"></use></svg>Disconnect pSMS</button></li>
+        <li><button id="lock" class="choice" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#logout"></use></svg>Disconnect pVault</button></li>
         <li><button class="choice" id="account-logout" hidden><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#logout"></use></svg>Log out of Papamo</button></li>
       </ul>
     </section>
     <section class="panel" id="signed-out">
       <h2>Self-hosted SMS</h2>
-      <div id="here" hidden><button id="local" class="choice"><span>Connect local pSMS<small>Approve on this computer</small></span></button></div>
+      <div id="here" hidden><button id="local" class="choice"><span>Connect local pVault<small>Approve on this computer</small></span></button></div>
 
-      <button id="self" class="choice"><span>Use my own server<small>Self-hosted pSMS</small></span></button>
+      <button id="self" class="choice"><span>Use my own server<small>Self-hosted pVault</small></span></button>
     </section>
     <section class="panel" id="custom" hidden>
       <button id="mode" class="quiet back" hidden>← Back</button>
-      <h2>Connect your pSMS server</h2>
+      <h2>Connect your pVault server</h2>
       <label>Server API address<input id="server" type="url" placeholder="http://127.0.0.1:47832/v1"></label>
       <label>Browser autofill token<input id="token" type="password" autocomplete="off"></label>
       <label>Recovery phrase or original key<input id="key" type="password" autocomplete="off"></label>
-      <button id="connect" class="primary">Connect to pSMS <span aria-hidden="true">→</span></button>
+      <button id="connect" class="primary">Connect to pVault <span aria-hidden="true">→</span></button>
     </section>
     <p id="status" role="status"></p>
     </div>

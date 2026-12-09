@@ -332,6 +332,18 @@ pub fn frontmost_app() -> Option<String> {
     }
 }
 
+/// The window that had the keyboard before the picker took it.
+#[derive(Clone, Copy)]
+pub struct Front;
+
+pub fn front() -> Front {
+    Front
+}
+
+/// Gives the keyboard back before a code is typed. macOS does this by itself when the picker
+/// closes.
+pub fn refocus(_front: Front) {}
+
 /// Asks macOS to let pAutofill type: shows the system's own request and opens the
 /// Accessibility pane of System Settings, where pAutofill is switched on.
 pub fn request_typing_permission() {

@@ -10,6 +10,10 @@ const ENTER_KEY: &str = if cfg!(target_os = "macos") {
     "Enter"
 };
 
+/// Windows draws its flyouts differently from the Mac's popovers: no arrow, tighter corners,
+/// rows that are plain until chosen, and the bar as part of the panel.
+const WINDOWS: bool = cfg!(target_os = "windows");
+
 /// The picker's window while it is showing, and the small windows that hold its arrow and
 /// its bar.
 struct Open(Option<(AnyWindowHandle, [Option<AnyWindowHandle>; 2])>);
@@ -29,12 +33,16 @@ pub struct Picker {
     reload_at: i64,
     /// The app the picker was opened over: authenticator use is remembered under it.
     context: String,
+    /// The window that had the keyboard when the picker opened, which a code is typed into.
+    front: platform::Front,
+    /// The arrow, where the picker draws it itself instead of in a window of its own.
+    arrow: Option<Arrow>,
 }
 
 /// The groups the picker lists, in order. A group with nothing in it is left out, along with
 /// its button in the bar at the bottom.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
+pub(super) enum Section {
     Recent,
     Sms,
     Email,
@@ -42,7 +50,7 @@ enum Section {
 }
 
 impl Section {
-    fn title(self) -> &'static str {
+    pub(super) fn title(self) -> &'static str {
         match self {
             Self::Recent => "Recent",
             Self::Sms => "Text messages",
@@ -50,7 +58,7 @@ impl Section {
             Self::Totp => "Authenticator",
         }
     }
-    fn icon(self) -> &'static str {
+    pub(super) fn icon(self) -> &'static str {
         match self {
             Self::Recent => "icons/clock.svg",
             Self::Sms => "icons/message-square.svg",
@@ -60,22 +68,22 @@ impl Section {
     }
 }
 
-struct Item {
+pub(super) struct Item {
     /// What kind of code it is: `Sms`, `Email` or `Totp`.
-    section: Section,
-    id: String,
-    name: SharedString,
-    detail: SharedString,
-    code: SharedString,
+    pub(super) section: Section,
+    pub(super) id: String,
+    pub(super) name: SharedString,
+    pub(super) detail: SharedString,
+    pub(super) code: SharedString,
     /// When the code arrived or the entry was last used in this app, in milliseconds since
     /// the Unix epoch; `None` for an authenticator entry not used here yet.
-    at_ms: Option<i64>,
-    expires_ms: i64,
+    pub(super) at_ms: Option<i64>,
+    pub(super) expires_ms: i64,
     /// An authenticator's period in seconds.
-    period: Option<u32>,
+    pub(super) period: Option<u32>,
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
@@ -84,7 +92,7 @@ fn now_ms() -> i64 {
 }
 
 /// Reads the codes for an app from the backend, and when they next need reading.
-fn load(context: &str, cx: &App) -> (Vec<Rc<Item>>, i64) {
+pub(super) fn load(context: &str, cx: &App) -> (Vec<Rc<Item>>, i64) {
     let now = now_ms();
     if std::env::var_os("PAUTOFILL_DEMO").is_some() {
         return (demo(now), now + 1000);
@@ -158,7 +166,7 @@ fn demo(now: i64) -> Vec<Rc<Item>> {
 }
 
 /// A six-digit code as two groups of three; others as they are.
-fn spaced(code: &str) -> String {
+pub(super) fn spaced(code: &str) -> String {
     if code.len() == 6 && code.is_ascii() {
         format!("{} {}", &code[..3], &code[3..])
     } else {
@@ -169,7 +177,7 @@ fn spaced(code: &str) -> String {
 impl Item {
     /// The heading it is listed under: texts, emails and entries used in this app before
     /// are one list; the other authenticator entries follow.
-    fn group(&self) -> Section {
+    pub(super) fn group(&self) -> Section {
         match self.section {
             Section::Totp if self.at_ms.is_none() => Section::Totp,
             _ => Section::Recent,
@@ -181,13 +189,13 @@ impl Item {
             .map_or(i64::MAX, |at| (now_ms() - at).max(0) / 1000)
     }
     /// Seconds until the code changes or stops working.
-    fn left(&self) -> f32 {
+    pub(super) fn left(&self) -> f32 {
         (self.expires_ms - now_ms()).max(0) as f32 / 1000.
     }
     /// The small text beside the name. Codes say when they arrived and recently used entries
     /// when they were last used, in the same words, since the list orders one against the
     /// other.
-    fn when(&self) -> String {
+    pub(super) fn when(&self) -> String {
         let ago = match self.age() / 60 {
             0 => "just now".to_owned(),
             minutes @ 1..60 => format!("{minutes} min ago"),
@@ -209,6 +217,120 @@ const ROW: f32 = 40.;
 /// The height of the bar that floats over the bottom of the list.
 const BAR: f32 = 42.;
 const HEIGHT: f32 = 354.;
+/// How much of the list's bottom the bar covers: all of the bar where it floats over the
+/// list, none where it sits under it.
+const COVERED: f32 = if WINDOWS { 0. } else { BAR };
+
+/// The picker's colours, as `0xRRGGBBAA` except the ink.
+#[derive(Clone, Copy)]
+pub struct Colours {
+    /// Text, as `0xRRGGBB`.
+    pub ink: u32,
+    pub muted: u32,
+    /// Laid over the material so text stays readable over any background.
+    pub tint: u32,
+    /// Controls at rest: the search field, the close button, a key's cap.
+    pub row: u32,
+    /// A row of the list that is not the chosen one.
+    rest: u32,
+    pub chosen: u32,
+    /// The outline of the chosen row, and the scrollbar's thumb.
+    ring: u32,
+    /// The bar under the list.
+    veil: u32,
+    /// The line round the panel where pAutofill draws it itself; nothing on the Mac, where
+    /// the system outlines the glass.
+    edge: u32,
+}
+
+pub fn colours(window: &Window) -> Colours {
+    let dark = matches!(
+        window.appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    );
+    if WINDOWS {
+        // Windows 11's own flyout colours, painted plain: the panel and its arrow are one
+        // shape, which the system's materials cannot be cut to.
+        return if dark {
+            Colours {
+                ink: 0xffffff,
+                muted: 0xffffffc8,
+                tint: 0x2c2c2cff,
+                row: 0xffffff0f,
+                rest: 0,
+                chosen: 0xffffff17,
+                ring: 0xffffff8b,
+                veil: 0x00000026,
+                edge: 0x484848ff,
+            }
+        } else {
+            Colours {
+                ink: 0x1b1b1b,
+                muted: 0x0000009e,
+                tint: 0xf9f9f9ff,
+                row: 0x0000000a,
+                rest: 0,
+                chosen: 0x0000000f,
+                ring: 0x00000072,
+                veil: 0x00000008,
+                edge: 0xd4d4d4ff,
+            }
+        };
+    }
+    // Glass takes its brightness from what is behind it, so a tint in the system's own
+    // light or dark keeps the text readable over any background.
+    if dark {
+        Colours {
+            ink: 0xffffff,
+            muted: 0xffffffb3,
+            tint: 0x00000073,
+            row: 0xffffff14,
+            rest: 0xffffff14,
+            chosen: 0xffffff3d,
+            ring: 0xffffff59,
+            veil: 0x00000040,
+            edge: 0,
+        }
+    } else {
+        Colours {
+            ink: 0x16181d,
+            muted: 0x16181db3,
+            tint: 0xffffff8c,
+            row: 0xffffff59,
+            rest: 0xffffff59,
+            chosen: 0xffffffe6,
+            ring: 0x16181d40,
+            veil: 0xffffff40,
+            edge: 0,
+        }
+    }
+}
+
+/// The colour Windows marks the chosen row with: the accent from its Settings, lightened in
+/// dark mode as the system's own lists do.
+pub fn accent(window: &Window) -> u32 {
+    #[cfg(target_os = "windows")]
+    {
+        let accent = platform::accent();
+        let dark = matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        );
+        if !dark {
+            return accent;
+        }
+        let lighter = |shift: u32| {
+            let channel = (accent >> shift) & 0xff;
+            (channel + (255 - channel) * 45 / 100) << shift
+        };
+        lighter(16) | lighter(8) | lighter(0)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+        0
+    }
+}
 
 /// One child of the scrolling list: a group's heading or one of its rows.
 #[derive(Clone)]
@@ -274,7 +396,7 @@ impl Picker {
             return;
         };
         // The bar covers the bottom of the list, so a row has to clear it to count as showing.
-        let floor = view.bottom() - px(BAR);
+        let floor = view.bottom() - px(COVERED);
         let mut offset = self.scroll.offset();
         if item.bottom() > floor {
             offset.y -= item.bottom() - floor;
@@ -339,7 +461,7 @@ impl Picker {
 }
 
 /// Closes the picker and types the code into the app that had focus.
-fn fill(item: &Item, context: &str, window: &mut Window, cx: &mut App) {
+fn fill(item: &Item, context: &str, front: platform::Front, window: &mut Window, cx: &mut App) {
     // An entry just used is the likeliest one wanted next time, so it leads "Recent".
     if item.section == Section::Totp
         && let Some(service) = cx.try_global::<crate::Service>()
@@ -347,6 +469,8 @@ fn fill(item: &Item, context: &str, window: &mut Window, cx: &mut App) {
         service.0.record_use(context, &item.id);
     }
     let code = item.code.to_string();
+    // While the picker still has the keyboard, so the system lets it hand it on.
+    platform::refocus(front);
     close(window, cx);
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(120));
@@ -374,7 +498,21 @@ pub fn toggle(cx: &mut App) {
     let size = size(px(340.), px(HEIGHT));
     // The app in front now, before the picker takes its place.
     let context = platform::frontmost_app().unwrap_or_default();
-    let (bounds, arrow) = place(size, cx);
+    let front = platform::front();
+    let (bounds, arrow, display) = place(size, cx);
+    // On Windows the window reaches past the panel on every side, leaving room for the
+    // arrow and the shadow, which pAutofill draws there itself.
+    let frame = if WINDOWS {
+        Bounds::new(
+            point(bounds.left() - px(SHADE), bounds.top() - px(SHADE)),
+            gpui_kit::size(
+                bounds.size.width + px(2. * SHADE),
+                bounds.size.height + px(2. * SHADE),
+            ),
+        )
+    } else {
+        bounds
+    };
     if std::env::var_os("PAUTOFILL_DEBUG").is_some() {
         eprintln!(
             "bounds {} {} {} {}",
@@ -386,27 +524,30 @@ pub fn toggle(cx: &mut App) {
     }
     // The arrow is a window of its own, opened first so the picker ends up with the keyboard, so the picker's window is exactly the glass panel and
     // the system outlines and shades only that.
-    let pointer: Option<AnyWindowHandle> = arrow.and_then(|arrow| {
+    // On Windows the arrow is drawn in the picker's own window, joined to the panel.
+    let spot = arrow.filter(|_| !WINDOWS).map(|arrow| {
         let width = px(2. * (ARROW + 2.));
         let x = bounds.left() + px(arrow.x) - width / 2.;
         // It overlaps the panel's edge by a point so the two read as one shape.
+        let lap = px(1.);
         let y = if arrow.top {
-            bounds.top() - px(ARROW) + px(1.)
+            bounds.top() - px(ARROW) + lap
         } else {
-            bounds.bottom() - px(1.)
+            bounds.bottom() - lap
         };
+        Bounds::new(point(x, y), gpui_kit::size(width, px(ARROW)))
+    });
+    let pointer: Option<AnyWindowHandle> = arrow.zip(spot).and_then(|(arrow, spot)| {
         cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    point(x, y),
-                    gpui_kit::size(width, px(ARROW)),
-                ))),
+                window_bounds: Some(WindowBounds::Windowed(spot)),
                 titlebar: None,
                 kind: WindowKind::PopUp,
                 focus: false,
                 is_movable: false,
                 is_resizable: false,
                 window_background: WindowBackgroundAppearance::Transparent,
+                display_id: display,
                 ..Default::default()
             },
             |window, cx| {
@@ -423,35 +564,38 @@ pub fn toggle(cx: &mut App) {
         point(bounds.left(), bounds.bottom() - px(BAR)),
         gpui_kit::size(bounds.size.width, px(BAR)),
     );
-    let bar = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(strip)),
-                titlebar: None,
-                kind: WindowKind::PopUp,
-                focus: false,
-                is_movable: false,
-                is_resizable: false,
-                window_background: WindowBackgroundAppearance::Transparent,
-                ..Default::default()
-            },
-            |window, cx| {
-                super::backdrop::frost(window, 18.);
-                cx.new(|cx| {
-                    cx.observe_window_activation(window, |_, window, cx| {
-                        if !window.is_window_active() {
-                            settle(cx);
-                        }
+    let bar = (!WINDOWS)
+        .then(|| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(strip)),
+                    titlebar: None,
+                    kind: WindowKind::PopUp,
+                    focus: false,
+                    is_movable: false,
+                    is_resizable: false,
+                    window_background: WindowBackgroundAppearance::Transparent,
+                    ..Default::default()
+                },
+                |window, cx| {
+                    super::backdrop::frost(window, 18.);
+                    cx.new(|cx| {
+                        cx.observe_window_activation(window, |_, window, cx| {
+                            if !window.is_window_active() {
+                                settle(cx);
+                            }
+                        })
+                        .detach();
+                        Bar { picker: None }
                     })
-                    .detach();
-                    Bar { picker: None }
-                })
-            },
-        )
-        .ok();
+                },
+            )
+            .ok()
+        })
+        .flatten();
     let opened = cx.open_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(WindowBounds::Windowed(frame)),
             titlebar: None,
             kind: WindowKind::PopUp,
             // A screenshot run must not take the keyboard from whoever is typing.
@@ -459,10 +603,15 @@ pub fn toggle(cx: &mut App) {
             is_movable: false,
             is_resizable: false,
             window_background: WindowBackgroundAppearance::Transparent,
+            display_id: display,
             ..Default::default()
         },
         |window, cx| {
-            super::backdrop::install(window, 18.);
+            if WINDOWS {
+                super::backdrop::bare(window);
+            } else {
+                super::backdrop::install(window, 18.);
+            }
             let view = cx.new(|cx| {
                 // A click anywhere else, or switching apps, puts the picker away.
                 if std::env::var_os("PAUTOFILL_NO_FOCUS").is_none() {
@@ -482,6 +631,8 @@ pub fn toggle(cx: &mut App) {
                     items,
                     reload_at,
                     context,
+                    front,
+                    arrow: arrow.filter(|_| WINDOWS),
                 }
             });
             let focus = view.read(cx).focus.clone();
@@ -498,6 +649,10 @@ pub fn toggle(cx: &mut App) {
         }
         return;
     };
+    // Windows leaves a new window behind the one in front unless it is asked forward.
+    if WINDOWS && std::env::var_os("PAUTOFILL_NO_FOCUS").is_none() {
+        let _ = handle.update(cx, |_, window, _| super::backdrop::take_keyboard(window));
+    }
     if let Some(bar) = bar {
         let picker = handle.update(cx, |_, _, cx| cx.entity()).ok();
         let native = bar.update(cx, |bar, window, cx| {
@@ -571,7 +726,14 @@ impl Render for Pointer {
         // rim along its two outer edges.
         let shade = if dark { 0x3a3a3ef5_u32 } else { 0xf1f1f4f5 };
         let rim = if dark { 0xffffff4d_u32 } else { 0x00000033 };
-        let top = self.top;
+        tail(self.top, shade, rim).size_full()
+    }
+}
+
+/// The arrow's shape: a triangle from the edge it stands on to its tip, filled in the
+/// panel's shade with a rim along its two outer edges.
+fn tail(top: bool, shade: u32, rim: u32) -> Canvas<()> {
+    {
         canvas(
             |_, _, _| {},
             move |bounds, (), window, _| {
@@ -599,7 +761,6 @@ impl Render for Pointer {
                 }
             },
         )
-        .size_full()
     }
 }
 
@@ -614,43 +775,54 @@ struct Arrow {
 
 /// How far the arrow reaches out from the panel's edge.
 const ARROW: f32 = 9.;
+/// The clear margin round the panel on Windows, where its shadow and arrow are drawn.
+const SHADE: f32 = 20.;
 
 /// Puts the picker just under the focused field's text cursor with its arrow on the cursor, or
 /// above it when there is no room below; at the pointer when the field cannot be found;
 /// otherwise mid-screen with no arrow.
-fn place(size: Size<Pixels>, cx: &App) -> (Bounds<Pixels>, Option<Arrow>) {
+fn place(size: Size<Pixels>, cx: &App) -> (Bounds<Pixels>, Option<Arrow>, Option<DisplayId>) {
     const GAP: f32 = 2.;
     const EDGE: f32 = 6.;
+    // How far the panel stands off the cursor: room for the arrow.
+    const REACH: f32 = ARROW;
     let Some(anchor) = platform::focused_field().or_else(platform::pointer) else {
-        return (Bounds::centered(None, size, cx), None);
+        return (Bounds::centered(None, size, cx), None, None);
     };
     let at = point(px(anchor.x as f32), px(anchor.y as f32));
     let below = at.y + px(anchor.height as f32 + GAP);
-    let screen = cx
+    let display = cx
         .displays()
         .into_iter()
-        .map(|display| display.visible_bounds())
-        .find(|bounds| bounds.contains(&at));
-    let Some(screen) = screen else {
-        return (Bounds::centered(None, size, cx), None);
+        .find(|display| display.visible_bounds().contains(&at));
+    let Some(display) = display else {
+        return (Bounds::centered(None, size, cx), None, None);
     };
-    let below = below + px(ARROW);
+    let screen = display.visible_bounds();
+    // Windows measures a window's place by its display's own scale, so it is told which
+    // display that is; the Mac's coordinates are the same on every display.
+    let display = WINDOWS.then(|| display.id());
+    let below = below + px(REACH);
     let top = below + size.height <= screen.bottom();
     let y = if top {
         below
     } else {
-        (at.y - size.height - px(GAP + ARROW)).max(screen.top())
+        (at.y - size.height - px(GAP + REACH)).max(screen.top())
     };
     // The arrow sits a little in from the picker's left edge, as a popover's does.
     let x = (at.x - px(44.))
         .min(screen.right() - size.width - px(EDGE))
         .max(screen.left() + px(EDGE));
     let tip = f32::from(at.x - x).clamp(26., f32::from(size.width) - 26.);
-    (Bounds::new(point(x, y), size), Some(Arrow { top, x: tip }))
+    (
+        Bounds::new(point(x, y), size),
+        Some(Arrow { top, x: tip }),
+        display,
+    )
 }
 
 /// A small pie that empties as an authenticator code runs out, as authenticator apps show.
-fn countdown(left: f32, period: f32, ink: u32, track: u32) -> impl IntoElement {
+pub(super) fn countdown(left: f32, period: f32, ink: u32, track: u32) -> impl IntoElement {
     let remaining = left / period.max(1.);
     canvas(
         |_, _, _| {},
@@ -719,26 +891,19 @@ fn close(window: &mut Window, cx: &mut App) {
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Glass takes its brightness from what is behind it, so a tint in the system's own
-        // light or dark keeps the text readable over any background.
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        let (ink, muted, tint, row, chosen, ring) = if dark {
-            (
-                0xffffff_u32,
-                0xffffffb3_u32,
-                0x00000073_u32,
-                0xffffff14_u32,
-                0xffffff3d_u32,
-                0xffffff59_u32,
-            )
-        } else {
-            (
-                0x16181d, 0x16181db3, 0xffffff8c, 0xffffff59, 0xffffffe6, 0x16181d40,
-            )
-        };
+        let Colours {
+            ink,
+            muted,
+            tint,
+            row,
+            rest,
+            chosen,
+            ring,
+            edge,
+            ..
+        } = colours(window);
+        let mark = accent(window);
+        let corner = px(super::backdrop::CONTROL);
         // Codes change as time passes: read them again when the first one runs out.
         if now_ms() >= self.reload_at {
             (self.items, self.reload_at) = load(&self.context, cx);
@@ -753,20 +918,26 @@ impl Render for Picker {
         let view = f32::from(self.scroll.bounds().size.height);
         let more = f32::from(self.scroll.max_offset().y);
         let thumb = (more > 0. && view > BAR).then(|| {
-            let track = view - BAR - 4.;
+            let track = view - COVERED - 4.;
             let length = (track * view / (view + more)).max(24.);
             let done = (-f32::from(self.scroll.offset().y) / more).clamp(0., 1.);
             ((track - length) * done, length)
         });
-        div()
+        let panel = div()
             .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
             .gap_2()
-            .rounded(px(18.))
+            .rounded(px(super::backdrop::radius(18.)))
             .bg(rgba(tint))
             .text_color(rgb(ink))
+            // Windows sets body text at 14 pixels in its own typeface.
+            .when(WINDOWS, |panel| {
+                panel
+                    .text_size(px(14.))
+                    .font_family("Segoe UI Variable Text")
+            })
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let keys = &event.keystroke;
                 match keys.key.as_str() {
@@ -779,7 +950,7 @@ impl Render for Picker {
                     "escape" => close(window, cx),
                     "enter" => {
                         if let Some(item) = this.matches().get(this.selected) {
-                            fill(item, &this.context.clone(), window, cx);
+                            fill(item, &this.context.clone(), this.front, window, cx);
                         }
                     }
                     "down" => this.step(1, cx),
@@ -847,9 +1018,14 @@ impl Render for Picker {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded_full()
+                            .map(|button| {
+                                if WINDOWS {
+                                    button.rounded(corner)
+                                } else {
+                                    button.rounded_full().bg(rgba(row))
+                                }
+                            })
                             .cursor_pointer()
-                            .bg(rgba(row))
                             .hover(|style| style.bg(rgba(chosen)))
                             .on_click(cx.listener(|_, _, window, cx| close(window, cx)))
                             .child(
@@ -869,8 +1045,13 @@ impl Render for Picker {
                     .flex_none()
                     .items_center()
                     .gap_2()
-                    .rounded_lg()
+                    .rounded(corner)
                     .bg(rgba(row))
+                    // A Windows text box is underlined in the accent colour while it takes
+                    // typing, as this one always does.
+                    .when(WINDOWS, |field| {
+                        field.h(px(30.)).border_b_2().border_color(rgb(mark))
+                    })
                     .text_sm()
                     .child(
                         svg()
@@ -924,10 +1105,25 @@ impl Render for Picker {
                                     .flex_none()
                                     .h(px(ROW))
                                     .px_3()
-                                    .rounded_lg()
+                                    .relative()
+                                    .rounded(corner)
                                     .border_1()
-                                    .border_color(rgba(if selected { ring } else { 0 }))
-                                    .bg(rgba(if selected { chosen } else { row }))
+                                    .border_color(rgba(if selected && !WINDOWS { ring } else { 0 }))
+                                    .bg(rgba(if selected { chosen } else { rest }))
+                                    // Windows marks the chosen row with a short bar in the
+                                    // accent colour at its left edge.
+                                    .when(WINDOWS && selected, |row| {
+                                        row.child(
+                                            div()
+                                                .absolute()
+                                                .left(px(0.))
+                                                .top(px((ROW - 18.) / 2.))
+                                                .w(px(3.))
+                                                .h(px(16.))
+                                                .rounded(px(1.5))
+                                                .bg(rgb(mark)),
+                                        )
+                                    })
                                     .flex()
                                     .items_center()
                                     .justify_between()
@@ -940,7 +1136,8 @@ impl Render for Picker {
                                     }))
                                     .on_click(
                                         cx.listener(move |this, _, window, cx| {
-                                            fill(&picked, &this.context.clone(), window, cx);
+                                            let context = this.context.clone();
+                                            fill(&picked, &context, this.front, window, cx);
                                         }),
                                     )
                                     .child(
@@ -1006,7 +1203,7 @@ impl Render for Picker {
                         )
                     })
                     // Room for the last row to come out from under the bar.
-                    .child(div().flex_none().h(px(BAR))),
+                    .child(div().flex_none().h(px(COVERED.max(6.)))),
             )
             .children(thumb.map(|(top, length)| {
                 div()
@@ -1019,6 +1216,54 @@ impl Render for Picker {
                     .bg(rgba(ring))
             }))
             )
+            // On Windows the bar is the panel's own footer, under the list.
+            .when(WINDOWS, |panel| {
+                let (sections, current) = self.groups();
+                panel.child(
+                    bar(&cx.entity(), sections, current, colours(window))
+                        .flex_none()
+                        .h(px(BAR)),
+                )
+            });
+        if !WINDOWS {
+            return panel.into_any_element();
+        }
+        // On Windows the system draws none of this, so the panel gets its outline and
+        // shadow here, with the arrow laid over its edge so the two are one shape.
+        let arrow = self.arrow.map(|arrow| {
+            let reach = px(SHADE - ARROW + 1.);
+            div()
+                .absolute()
+                .left(px(SHADE + arrow.x - (ARROW + 2.)))
+                .map(|place| {
+                    if arrow.top {
+                        place.top(reach)
+                    } else {
+                        place.bottom(reach)
+                    }
+                })
+                .w(px(2. * (ARROW + 2.)))
+                .h(px(ARROW))
+                .child(tail(arrow.top, tint, edge).size_full())
+        });
+        div()
+            .size_full()
+            .p(px(SHADE))
+            .relative()
+            // A click on the clear margin is a click outside the picker.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, window, cx| close(window, cx)),
+            )
+            .child(
+                panel
+                    .border_1()
+                    .border_color(rgba(edge))
+                    .shadow_lg()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+            )
+            .children(arrow)
+            .into_any_element()
     }
 }
 
@@ -1032,28 +1277,34 @@ impl Render for Bar {
         let Some(picker) = self.picker.clone() else {
             return div().into_any_element();
         };
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        let (ink, muted, veil, row, chosen) = if dark {
-            (
-                0xffffff_u32,
-                0xffff_ffb3_u32,
-                0x0000_0040_u32,
-                0xffff_ff14_u32,
-                0xffff_ff3d_u32,
-            )
-        } else {
-            (0x16181d, 0x1618_1db3, 0xffff_ff40, 0xffff_ff59, 0xffff_ffe6)
-        };
         // The marked group follows the list as it scrolls.
         window.request_animation_frame();
         let (sections, current) = picker.read(cx).groups();
+        bar(&picker, sections, current, colours(window))
+            .size_full()
+            .into_any_element()
+    }
+}
+
+/// What the bar shows, whether it floats in a window of its own or closes the panel.
+fn bar(
+    picker: &Entity<Picker>,
+    sections: Vec<Section>,
+    current: Option<Section>,
+    colours: Colours,
+) -> Div {
+    let Colours {
+        ink,
+        muted,
+        veil,
+        row,
+        chosen,
+        ..
+    } = colours;
+    {
         div()
-                    .size_full()
                     .px_3()
-                    .rounded_b(px(18.))
+                    .rounded_b(px(super::backdrop::radius(18.)))
                     .border_t_1()
                     .border_color(rgba(row))
                     .bg(rgba(veil))
@@ -1070,7 +1321,8 @@ impl Render for Bar {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_full()
+                                // A circle on the Mac, a Windows button's corners there.
+                                .rounded(px(if WINDOWS { super::backdrop::CONTROL } else { 13. }))
                                 .cursor_pointer()
                                 .bg(rgba(if on { chosen } else { 0 }))
                                 .on_click({
@@ -1129,6 +1381,5 @@ impl Render for Bar {
                             .child("Allow Accessibility to type")
                             .into_any_element()
                     })
-            .into_any_element()
     }
 }

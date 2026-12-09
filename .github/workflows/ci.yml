@@ -12,8 +12,13 @@ env:
 
 jobs:
   lint:
-    name: rustfmt and Clippy
-    runs-on: ubuntu-24.04
+    name: rustfmt and Clippy (${{ matrix.os }})
+    # The desktop app's platform code is compiled only for its own system.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -1,4 +1,4 @@
-//! The network loops: SMS codes from pSMS, email codes from the receiver, the authenticator
+//! The network loops: SMS codes from pVault, email codes from the receiver, the authenticator
 //! vault, and a timer that drops expired codes and requests.
 
 use std::{sync::Arc, time::Duration};
@@ -132,10 +132,10 @@ async fn sms_loop(shared: Arc<Shared>) {
 fn sms_failure(error: SmsError) -> Failure {
     match error {
         SmsError::Status(401 | 403) => {
-            Failure::Stop("pSMS no longer accepts this sign-in. Sign in again.".to_owned())
+            Failure::Stop("pVault no longer accepts this sign-in. Sign in again.".to_owned())
         }
         SmsError::Status(402) => {
-            Failure::Stop("One-time codes are not included in your pSMS plan.".to_owned())
+            Failure::Stop("One-time codes are not included in your pVault plan.".to_owned())
         }
         other => Failure::Retry(format!("{}.", capitalized(&other.to_string()))),
     }
@@ -347,111 +347,177 @@ async fn vault_loop(shared: Arc<Shared>) {
     }
 }
 
-/// Two-way sync with the cloud vault, with the extension's three-way merge and a baseline per
-/// account. Runs only when the account and a personal-kit pairing for it are both present.
+/// Which vault the authenticators sync with.
+struct Target {
+    /// The signed-in Papamo account; `None` for a self-hosted pVault.
+    account: Option<Account>,
+    pair: Pair,
+    /// The receiver for an account, or the pVault API address when self-hosted.
+    server: String,
+}
+
+impl Target {
+    /// The baseline's key: the account subject, or "local" as the extension names the device's
+    /// own authenticators.
+    fn base_key(&self) -> &str {
+        self.account
+            .as_ref()
+            .map_or("local", |a| a.subject.as_str())
+    }
+}
+
+/// Papamo's vault while an account and a personal-kit pairing for it are both present, or the
+/// connected self-hosted pVault server's vault when no account is.
+fn target(login: &super::state::Login, now: i64) -> Option<Target> {
+    let pair = login.pair.clone()?;
+    if let Some(account) = login.account(now) {
+        return pair.unlocks_vault_for(account).then(|| Target {
+            account: Some(account.clone()),
+            server: login.autofill_server().to_owned(),
+            pair,
+        });
+    }
+    let self_hosted = login.account.is_none()
+        && pair.subject.is_none()
+        && !pair.token.is_empty()
+        && pair.key.chars().count() == 32;
+    self_hosted.then(|| Target {
+        account: None,
+        server: pair.server.clone(),
+        pair,
+    })
+}
+
+/// Two-way sync with the vault, with the extension's three-way merge and a baseline per
+/// account.
 pub(super) async fn sync_vault(shared: &Arc<Shared>) {
     let now = now_ms();
-    let Some((account, pair, server)) = shared.with(|s| {
-        let account = s.login.account(now)?.clone();
-        let pair = s.login.pair.clone()?;
-        pair.unlocks_vault_for(&account)
-            .then(|| (account, pair, s.login.autofill_server().to_owned()))
-    }) else {
+    let Some(target) = shared.with(|s| target(&s.login, now)) else {
         return;
     };
-    let result = sync_once(shared, &account, &pair, &server).await;
+    let result = sync_once(shared, &target).await;
     match result {
         Ok(()) => {
             shared.with(|s| s.vault_synced = Some(now_ms()));
             shared.set_error(|e| &mut e.vault, None);
             shared.changed();
         }
-        Err(VaultError::Locked) => {
+        Err(SyncError::Other(VaultError::Locked)) => {
             let unverified = shared.with(|s| s.login.unverified_key);
             if unverified {
-                forget_wrong_key(shared, &pair.key);
+                forget_wrong_key(shared, &target.pair.key);
             }
             shared.set_error(|e| &mut e.vault, Some(VaultError::Locked.to_string()));
         }
-        Err(VaultError::OverLimit) => {
-            let limit = totp::item_limit(account.plus);
-            shared.set_error(
-                |e| &mut e.vault,
-                Some(totp::limit_message(limit).to_owned()),
-            );
+        Err(SyncError::OverLimit(limit)) => {
+            let message = match &target.account {
+                Some(account) => totp::limit_message(totp::item_limit(account.plus)).to_owned(),
+                None => vault::self_hosted_limit_message(limit),
+            };
+            shared.set_error(|e| &mut e.vault, Some(message));
         }
-        Err(other) => shared.set_error(|e| &mut e.vault, Some(other.to_string())),
+        Err(SyncError::Other(other)) => shared.set_error(|e| &mut e.vault, Some(other.to_string())),
     }
 }
 
-async fn sync_once(
-    shared: &Arc<Shared>,
-    account: &Account,
-    pair: &Pair,
-    server: &str,
-) -> Result<(), VaultError> {
-    let key = VaultKey::derive(&pair.key, &account.subject);
+/// Why one sync stopped; the limit travels with an over-limit refusal.
+enum SyncError {
+    OverLimit(usize),
+    Other(VaultError),
+}
+
+impl From<VaultError> for SyncError {
+    fn from(error: VaultError) -> Self {
+        Self::Other(error)
+    }
+}
+
+async fn sync_once(shared: &Arc<Shared>, target: &Target) -> Result<(), SyncError> {
+    let salt = target
+        .account
+        .as_ref()
+        .map_or(vault::SELF_HOSTED_SALT, |a| a.subject.as_str());
+    let key = VaultKey::derive(&target.pair.key, salt);
     for _ in 0..3 {
-        let snapshot = vault::get(&shared.client, server, &account.token).await?;
+        let snapshot = match &target.account {
+            Some(account) => vault::get(&shared.client, &target.server, &account.token).await,
+            None => {
+                vault::get_self_hosted(&shared.client, &target.server, &target.pair.token).await
+            }
+        }?;
         let remote = vault::remote_rows(&key, &snapshot)?;
         let (local, base) = shared.with(|s| {
             (
                 s.rows.clone(),
                 s.meta
                     .vault_base
-                    .get(&account.subject)
+                    .get(target.base_key())
                     .cloned()
                     .unwrap_or_default(),
             )
         });
         let merged = vault::merge(&base, &local, &remote);
         if merged.len() > snapshot.limit {
-            return Err(VaultError::OverLimit);
+            return Err(SyncError::OverLimit(snapshot.limit));
         }
         if snapshot.revision == 0 || merged != remote {
             let items = merged
                 .iter()
                 .map(|row| vault::seal_item(&key, row))
                 .collect::<Result<Vec<_>, _>>()?;
-            match vault::put(
-                &shared.client,
-                server,
-                &account.token,
-                snapshot.revision,
-                &items,
-            )
-            .await
-            {
+            let put = match &target.account {
+                Some(account) => {
+                    vault::put(
+                        &shared.client,
+                        &target.server,
+                        &account.token,
+                        snapshot.revision,
+                        &items,
+                    )
+                    .await
+                }
+                None => {
+                    vault::put_self_hosted(
+                        &shared.client,
+                        &target.server,
+                        &target.pair.token,
+                        snapshot.revision,
+                        &items,
+                    )
+                    .await
+                }
+            };
+            match put {
                 Err(VaultError::Conflict) => continue,
+                Err(VaultError::OverLimit) => {
+                    return Err(SyncError::OverLimit(snapshot.limit));
+                }
                 other => other?,
             }
         }
-        settle(shared, account, pair, &local, merged);
+        settle(shared, target, &local, merged);
         return Ok(());
     }
-    Err(VaultError::Conflict)
+    Err(VaultError::Conflict.into())
 }
 
 /// Stores the merged rows and the new baseline, unless the rows or the login changed while the
 /// sync ran; then the next sync merges again.
-fn settle(
-    shared: &Arc<Shared>,
-    account: &Account,
-    pair: &Pair,
-    local: &[vault::Row],
-    merged: Vec<vault::Row>,
-) {
+fn settle(shared: &Arc<Shared>, target: &Target, local: &[vault::Row], merged: Vec<vault::Row>) {
     let hashes = vault::hashes(&merged);
     let mut rows_changed = false;
     let applied = shared.change_rows(|s| {
-        let same_login = s.login.account.as_ref() == Some(account)
-            && s.login.pair.as_ref().map(|p| &p.key) == Some(&pair.key);
+        let same_login = s.login.account == target.account
+            && s.login.pair.as_ref().map(|p| (&p.key, &p.token, &p.server))
+                == Some((&target.pair.key, &target.pair.token, &target.pair.server));
         if !same_login || s.rows != local {
             return Err(());
         }
         rows_changed = s.rows != merged;
         s.rows = merged;
-        s.meta.vault_base.insert(account.subject.clone(), hashes);
+        s.meta
+            .vault_base
+            .insert(target.base_key().to_owned(), hashes);
         s.login.unverified_key = false;
         Ok(())
     });
@@ -655,5 +721,103 @@ mod tests {
             app.snapshot().errors.vault.as_deref(),
             Some(VaultError::Locked.to_string().as_str())
         );
+    }
+    #[tokio::test]
+    async fn self_hosted_vault_syncs_without_an_account() {
+        let vault = Arc::new(Mutex::new(Vault::default()));
+        let token = format!("Bearer {}", "b".repeat(64));
+        let allowed = move |h: &axum::http::HeaderMap| {
+            h.get("authorization").and_then(|v| v.to_str().ok()) == Some(token.as_str())
+        };
+        let read = allowed.clone();
+        let router = Router::new()
+            .route(
+                "/v1/authenticator-vault",
+                get(
+                    move |State(v): State<Arc<Mutex<Vault>>>, h: axum::http::HeaderMap| async move {
+                        if !read(&h) {
+                            return Err(StatusCode::UNAUTHORIZED);
+                        }
+                        let v = v.lock().unwrap();
+                        Ok(Json(
+                            json!({"revision": v.revision, "items": v.items, "limit": 2}),
+                        ))
+                    },
+                )
+                .put(
+                    move |State(v): State<Arc<Mutex<Vault>>>,
+                          h: axum::http::HeaderMap,
+                          Json(body): Json<Value>| async move {
+                        if !allowed(&h) {
+                            return StatusCode::UNAUTHORIZED;
+                        }
+                        let mut v = v.lock().unwrap();
+                        if body["revision"].as_u64() != Some(v.revision) {
+                            return StatusCode::CONFLICT;
+                        }
+                        v.revision += 1;
+                        v.items = serde_json::from_value(body["items"].clone()).unwrap();
+                        StatusCode::NO_CONTENT
+                    },
+                ),
+            )
+            .with_state(vault.clone());
+        let server = format!("{}/v1", serve(router).await);
+
+        let (app, _) = backend(|_| {});
+        let shared = app.shared().clone();
+        let own = Pair {
+            subject: None,
+            personal_kit: None,
+            username: None,
+            ..pair(&server, KEY)
+        };
+        shared.test_change_login(|s| s.login.pair = Some(own.clone()));
+        let key = VaultKey::derive(KEY, vault::SELF_HOSTED_SALT);
+        let first = app.add_entry("GEZDGNBVGY3TQOJQ", Some("Mine")).unwrap();
+
+        sync_vault(&shared).await;
+        assert_eq!(app.snapshot().errors.vault, None);
+        let remote: Vec<String> = vault.lock().unwrap().items.clone();
+        assert_eq!(remote.len(), 1);
+        assert_eq!(vault::open_item(&key, &remote[0]).unwrap().id, first);
+        assert!(shared.test_with(|s| s.meta.vault_base.contains_key("local")));
+
+        // The server's own limit, in its own words.
+        app.add_entry("GEZDGNBVGY3TQOJR", Some("Two")).unwrap();
+        app.add_entry("GEZDGNBVGY3TQOJS", Some("Three")).unwrap();
+        sync_vault(&shared).await;
+        assert_eq!(
+            app.snapshot().errors.vault,
+            Some(vault::self_hosted_limit_message(2))
+        );
+
+        // A refused token says so.
+        shared.test_change_login(|s| {
+            s.login.pair = Some(Pair {
+                token: "c".repeat(64),
+                ..own.clone()
+            });
+        });
+        sync_vault(&shared).await;
+        assert_eq!(
+            app.snapshot().errors.vault.as_deref(),
+            Some(VaultError::TokenRefused.to_string().as_str())
+        );
+    }
+
+    /// Reads a real pVault vault the extension wrote: set `PAUTOFILL_PSMS_SERVER`, `_TOKEN` and `_KEY`.
+    #[tokio::test]
+    #[ignore = "needs a running pVault server"]
+    async fn opens_a_vault_the_extension_wrote() {
+        let var = |name: &str| std::env::var(format!("PAUTOFILL_PSMS_{name}")).unwrap();
+        let (server, token, key) = (var("SERVER"), var("TOKEN"), var("KEY"));
+        let snapshot = vault::get_self_hosted(&reqwest::Client::new(), &server, &token)
+            .await
+            .unwrap();
+        let rows = vault::remote_rows(&VaultKey::derive(&key, vault::SELF_HOSTED_SALT), &snapshot)
+            .unwrap();
+        assert_ne!(rows.len(), 0);
+        println!("opened {} rows", rows.len());
     }
 }

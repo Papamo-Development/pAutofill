@@ -2,6 +2,22 @@ const api=globalThis.browser??chrome;
 const el=id=>document.getElementById(id);
 const local="http://127.0.0.1:47832";
 function status(text){el("status").textContent=text}
+const plans="https://www.papamo.dev/sms#plans";
+// Shows a message, with "upgrade your plan" in the Free limit message as a link to the plans.
+function say(element,text){
+  const phrase="upgrade your plan", start=text.indexOf(phrase);
+  if(start<0){element.textContent=text;return;}
+  const link=document.createElement("a");
+  link.href=plans;link.target="_blank";link.rel="noreferrer";link.className="plus-link";
+  const svg="http://www.w3.org/2000/svg", icon=document.createElementNS(svg,"svg"), use=document.createElementNS(svg,"use");
+  icon.setAttribute("class","icon");icon.setAttribute("aria-hidden","true");
+  use.setAttribute("href","popup-icons.svg#external-link");icon.append(use);
+  link.append(phrase,icon);
+  // The link and the full stop after it stay on one line.
+  const tail=text.slice(start+phrase.length), keep=document.createElement("span");
+  keep.style.whiteSpace="nowrap";keep.append(link,tail);
+  element.replaceChildren(text.slice(0,start),keep);
+}
 const hosted="https://na.sms.papamo.dev/free/v1";
 let customServer=local+"/v1";
 let custom=false, popupAccount, tabChosen=false;
@@ -12,13 +28,14 @@ function show(pair){
   el("signed-out").hidden=connected||custom;
   el("custom").hidden=connected||!custom;
   const verified=popupAccount && pair?.subject===popupAccount.subject && (localStorage.getItem("emailVerifiedFor")===popupAccount.subject || Object.keys(localStorage).some(key=>key.startsWith("verifiedInbox:"+popupAccount.subject+":")));
-  el("copy-alias").hidden=!popupAccount;el("export-auth").hidden=!popupAccount;
+  // A self-hosted pVault with no Papamo account keeps and syncs authenticators of its own.
+  const selfHosted=!popupAccount && !!pair?.token && !pair.subject;
+  el("copy-alias").hidden=!popupAccount;el("export-auth").hidden=!popupAccount && !selfHosted;
   el("email-section").hidden=!!verified || (custom&&!connected);
   el("manage-inboxes").hidden=!verified;
   el("account-logout").hidden=!popupAccount;
   if(!tabChosen) selectPane(connected?"codes":"settings");
-  el("vault-settings").hidden=!popupAccount;
-  void updateSyncControls();
+  el("vault-settings").hidden=!popupAccount && !selfHosted;
   el("signed-in").hidden=!connected;
   el("site").hidden=!tabOrigin();
   el("lock").hidden=!connected;
@@ -28,7 +45,7 @@ function show(pair){
   el("server").value=customServer;
 }
 el("mode").onclick=()=>{custom=false;status("");show(null)};
-el("self").onclick=()=>{custom=true;status("Enter the address and Browser autofill token from pSMS Settings, and your recovery words.");show(null)};
+el("self").onclick=()=>{custom=true;status("Enter the address and Browser autofill token from pVault Settings, and your recovery words.");show(null)};
 let currentTab;
 let blockedSites=[];
 let everywhere=false;
@@ -53,13 +70,13 @@ async function detect(){
   popupAccount=autofillAccount?.expires>Date.now()?autofillAccount:null;
   show(pair);
   if(pair){status(everywhere?"":"Turn on autofill to fill codes on sign-in pages.");return}
-  // pSMS running on this computer: the quickest way in, approved in the app.
+  // pVault running on this computer: the quickest way in, approved in the app.
   try{
     const r=await fetch(local+"/.well-known/psms",{redirect:"error",signal:AbortSignal.timeout(1200)});
     if((await r.json()).service==="psms")el("here").hidden=false;
   }catch{}
   const {localAsk}=await api.storage.session.get("localAsk");
-  status(localAsk?.state==="waiting"?"Waiting for you to click Allow in pSMS…":"");
+  status(localAsk?.state==="waiting"?"Waiting for you to click Allow in pVault…":"");
 }
 async function customKey(input) {
   const value=input.trim();
@@ -108,7 +125,7 @@ el("enable").onclick=async()=>{
   }catch{status("Could not change this site. Try again.")}
 };
 el("mode").disabled=el("server").disabled=el("connect").disabled=el("enable").disabled=true;
-detect().catch(()=>status("Open Settings in pSMS to connect.")).finally(()=>{
+detect().catch(()=>status("Open Settings in pVault to connect.")).finally(()=>{
   el("mode").disabled=el("server").disabled=el("connect").disabled=el("enable").disabled=false;
 });
 
@@ -117,16 +134,16 @@ el("local").onclick=async()=>{
     // The app may hand over a papamo.dev inbox, so ask for it now while there's a click.
     await api.permissions.request({origins:["https://na.sms.papamo.dev/*"]}).catch(()=>false);
     if(!await api.runtime.sendMessage({type:"psms:local-connect"}))throw Error();
-    status("Click Allow in pSMS to finish.");
-  }catch{status("Could not reach pSMS on this computer. Open it and try again.")}
+    status("Click Allow in pVault to finish.");
+  }catch{status("Could not reach pVault on this computer. Open it and try again.")}
 };
 // Connected (or refused) while the popup is open: show it straight away.
 api.storage.onChanged.addListener(async(changes,area)=>{
   if(area!=="session")return;
   if(changes.pair?.newValue){show(changes.pair.newValue);status("Connected.")}
   const ask=changes.localAsk?.newValue;
-  if(ask?.state==="denied")status("pSMS didn't allow it. Choose Connect again to retry.");
-  if(ask?.state==="expired")status("No answer from pSMS. Choose Connect again.");
+  if(ask?.state==="denied")status("pVault didn't allow it. Choose Connect again to retry.");
+  if(ask?.state==="expired")status("No answer from pVault. Choose Connect again.");
 });
 
 el("email").onclick=async()=>{
@@ -205,10 +222,11 @@ async function renderRecent() {
   const origin=active?.url?.startsWith("https://") ? new URL(active.url).origin : null;
   // When each authenticator row was last used on this site, if ever.
   let usedHere=()=>0;
-  if (owner && origin) {
-    const entries=await authenticator.list(autofillAccount.subject);
+  const {owner:keeper}=await authenticator.owner();
+  if (keeper && origin) {
+    const entries=await authenticator.list(keeper);
     // Linked to this site, or used on it before; the ones used here come first.
-    const usage=await totpUsage.load(autofillAccount.subject);
+    const usage=await totpUsage.load(keeper);
     const linked=totpUsage.orderEntries(usage,origin,entries.filter(entry=>usedOn(usage,origin,entry)),
       entries.filter(entry=>entry.sites.includes(origin)).map(entry=>entry.id));
     const generated=await Promise.all(linked.map(async entry=>({
@@ -389,9 +407,9 @@ function sitesFrom(group) {
 function usedOn(usage,origin,entry) {
   return entry.sites.includes(origin) || !!usage[origin]?.[entry.id];
 }
+// The Papamo account, or "local" for a self-hosted pVault without one.
 async function authOwner() {
-  const {autofillAccount}=await api.storage.session.get("autofillAccount");
-  return autofillAccount?.expires>Date.now()?autofillAccount.subject:null;
+  return (await authenticator.owner()).owner;
 }
 let authRender=0, authTimer;
 function actionIcon(icon,label) {
@@ -402,10 +420,117 @@ function actionIcon(icon,label) {
 const timing=el("auth-timing");
 function updateTimingVisibility(){
   const text=el("auth-secret").value.trim();
-  const manual=!el("qr").files.length && /^[a-z2-7\s=]*$/i.test(text);
+  const manual=!found && /^[a-z2-7\s=]*$/i.test(text);
   timing.hidden=timing.disabled=!manual;
 }
-el("qr").addEventListener("change",updateTimingVisibility);
+// Accounts read from a scanned QR code or chosen files, each listed with its own title before
+// they are saved. The sources are parsed again on save, so the export choice applies to the keys.
+let found=null, foundRun=0;
+async function readSources(files,text){
+  const inputs=[];
+  for(const file of files){
+    if(/\.1pux$/i.test(file.name)) inputs.push(await read1Password(file));
+    else if(/\.(json|2fas|txt|csv)$/i.test(file.name)) inputs.push(await file.text());
+    else inputs.push(await readQr(file));
+  }
+  if(text) inputs.push(text);
+  return inputs;
+}
+async function parseSources(inputs,exportable){
+  const entries=[], parts=[];
+  let skipped=0;
+  for(const input of inputs){
+    const result=await importTotp(input,"Authenticator",exportable);
+    entries.push(...result.entries); skipped+=result.skipped;
+    if(result.total>1) parts.push(result.part+"/"+result.total);
+  }
+  return {entries,skipped,parts};
+}
+function showFound(){
+  const box=el("auth-found"), list=el("auth-found-list"), note=el("auth-found-note");
+  const count=found?.entries?.length || 0;
+  list.replaceChildren();
+  box.hidden=!found;
+  el("auth-secret-label").hidden=el("auth-title-label").hidden=Boolean(found);
+  el("auth-sites").hidden=count>1;
+  note.hidden=count<2;
+  updateTimingVisibility(); countAdded();
+  if(!found) return;
+  box.querySelector(".auth-found-head span").textContent=found.loading ? "Reading…" :
+    (count===1 ? "1 account found" : count+" accounts found")+(found.skipped ? " · "+found.skipped+" skipped" : "")+
+    (found.slots===undefined ? "" : " · "+(found.slots===1 ? "1 slot" : found.slots+" slots")+" left of "+found.limit);
+  found.entries?.forEach((entry,index)=>{
+    const row=document.createElement("li"), name=document.createElement("input");
+    name.value=found.names[index]; name.maxLength=120; name.required=found.keep[index]; name.disabled=!found.keep[index];
+    name.setAttribute("aria-label","Title for account "+(index+1));
+    name.oninput=()=>{found.names[index]=name.value;};
+    if(count>1){
+      const keep=document.createElement("input");
+      keep.type="checkbox"; keep.checked=found.keep[index];
+      keep.setAttribute("aria-label","Add account "+(index+1));
+      keep.onchange=()=>{found.keep[index]=keep.checked; name.disabled=!keep.checked; name.required=keep.checked; countAdded();};
+      row.append(keep);
+    }
+    row.append(name); list.append(row);
+  });
+}
+// The plan's free slots for this account, or nothing when it is not known.
+async function freeSlots(){
+  const owner=await authOwner();
+  const {autofillAccount:account}=await api.storage.session.get("autofillAccount");
+  if(!owner || account?.subject!==owner)return {};
+  const limit=authenticator.itemLimit(account.plus);
+  return {limit,slots:Math.max(0,limit-(await authenticator.list(owner)).length)};
+}
+function countAdded(){
+  const chosen=found?.keep ? found.keep.filter(Boolean).length : 1;
+  const button=el("auth-form").querySelector(".primary"), error=el("import-error");
+  button.textContent=chosen===1 || chosen===0 ? "Add authenticator" : "Add "+chosen+" authenticators";
+  const over=found?.slots!==undefined && (chosen>found.slots || found.slots===0);
+  button.disabled=over || chosen===0;
+  if(over)say(error,(found.slots ? "Choose up to "+found.slots+". " : "")+authenticator.limitMessage(found.limit));
+  else if(found?.slots!==undefined)error.textContent="";
+}
+function clearFound(){
+  foundRun++; found=null; el("qr").value="";
+  showFound();
+}
+async function loadFound(files,text){
+  const run=++foundRun, error=el("import-error");
+  error.textContent="";
+  found={loading:true}; showFound();
+  try {
+    if(files.reduce((n,file)=>n+file.size,0)>32*1024*1024 || files.some(file=>file.size>8*1024*1024))
+      throw new AuthenticatorInputError("Use files under 8 MB each and 32 MB total.");
+    const inputs=await readSources(files,text);
+    const result=await parseSources(inputs,false);
+    if(run!==foundRun) return;
+    if(!result.entries.length) throw new AuthenticatorInputError("No supported time-based accounts found.");
+    const room=await freeSlots();
+    if(run!==foundRun) return;
+    // Tick as many as fit; the rest can be swapped in by hand.
+    found={inputs,...result,...room,names:result.entries.map(entry=>entry.name.replace(/:\s*/,": ")),
+      keep:result.entries.map((_,index)=>room.slots===undefined || index<room.slots)};
+    showFound();
+    el("auth-found-list").querySelector("input:not([type=checkbox])")?.focus();
+  } catch(cause) {
+    if(run!==foundRun) return;
+    // Nothing to add: go back to the list and say why there.
+    await showAuthenticator();
+    say(el("auth-status"),cause instanceof AuthenticatorInputError ? cause.message :
+      files.length ? "Could not read the selected file. Choose a valid QR image or decrypted backup." : "This QR code has invalid or unsupported data.");
+  }
+}
+el("qr").addEventListener("change",()=>{
+  const files=Array.from(el("qr").files);
+  if(!files.length) return;
+  openAuthForm();
+  void loadFound(files,"");
+});
+function resetAuthForm(){
+  el("auth-form").reset(); clearFound();
+  el("auth-sites").replaceChildren(); updateTimingVisibility();
+}
 let suggestedTitle="";
 el("auth-secret").addEventListener("input",()=>{
   updateTimingVisibility();
@@ -420,23 +545,88 @@ el("auth-secret").addEventListener("input",()=>{
   if(!title.value || title.value===suggestedTitle) title.value=label;
   suggestedTitle=label;
 });
-el("auth-add").onclick=()=>{
-  el("scan-page").textContent="Scan this page for a QR code";
-  updateTimingVisibility();
+function openAuthForm(){
+  closeAuthMenu();
+  resetAuthForm();
   el("import-error").textContent="";
   authRender++;clearTimeout(authTimer);el("auth-list").hidden=true;el("auth-form").hidden=false;
   el("auth-add").hidden=true;el("auth-status").textContent="";
   if(!el("auth-sites").children.length) el("auth-sites").append(siteEditor([tabOrigin()]));
-  el("auth-title").focus();
-};
-el("auth-cancel").onclick=()=>{el("auth-form").reset();el("auth-sites").replaceChildren();void showAuthenticator();};
+}
+// The + button opens a menu: create from a setup key, import QR images or backups, or scan the tab.
+const authMenu=el("auth-menu"), authMenuItems=()=>Array.from(authMenu.querySelectorAll('[role="menuitem"]'));
+function openAuthMenu(focusLast=false){
+  authMenu.hidden=false; el("auth-add").setAttribute("aria-expanded","true");
+  const items=authMenuItems(); items[focusLast ? items.length-1 : 0].focus();
+}
+function closeAuthMenu(refocus=false){
+  if(authMenu.hidden) return;
+  authMenu.hidden=true; el("auth-add").setAttribute("aria-expanded","false");
+  if(refocus) el("auth-add").focus();
+}
+el("auth-add").onclick=()=>{ if(authMenu.hidden) openAuthMenu(); else closeAuthMenu(); };
+el("auth-add").addEventListener("keydown",event=>{
+  if(event.key==="ArrowDown" || event.key==="ArrowUp"){ event.preventDefault(); openAuthMenu(event.key==="ArrowUp"); }
+});
+authMenu.addEventListener("keydown",event=>{
+  const items=authMenuItems(), index=items.indexOf(document.activeElement);
+  const move={ArrowDown:1,ArrowUp:-1}[event.key];
+  if(move){ event.preventDefault(); items[(index+move+items.length)%items.length].focus(); }
+  else if(event.key==="Home" || event.key==="End"){ event.preventDefault(); items[event.key==="Home" ? 0 : items.length-1].focus(); }
+  else if(event.key==="Escape"){ event.preventDefault(); closeAuthMenu(true); }
+  else if(event.key==="Tab") closeAuthMenu();
+});
+document.addEventListener("pointerdown",event=>{ if(!event.target.closest?.(".auth-menu-anchor")) closeAuthMenu(); });
+el("auth-create").onclick=()=>{ openAuthForm(); el("auth-secret").focus(); };
+el("auth-import").onclick=()=>{ closeAuthMenu(); el("qr").value=""; el("qr").click(); };
+// The QR button beside the setup key: one account fills the field; a batch QR (a Google
+// Authenticator export) adds every account at once, to be renamed or removed from the list.
+el("auth-secret-qr").onclick=()=>{ el("auth-secret-file").value=""; el("auth-secret-file").click(); };
+el("auth-secret-file").addEventListener("change",async()=>{
+  const [file]=el("auth-secret-file").files, button=el("auth-secret-qr"), error=el("import-error");
+  if(!file || button.disabled) return;
+  const generation=authRender;
+  button.disabled=true; error.textContent="";
+  let fallback="Could not read this image. Choose a clear image of the entire QR code.";
+  try {
+    if(file.size>8*1024*1024) throw new AuthenticatorInputError("Use an image under 8 MB.");
+    const payload=await readQr(file);
+    if(!/^otpauth:\/\/totp\/|^otpauth-migration:\/\/offline\?/i.test(payload))
+      throw new AuthenticatorInputError("This QR code does not contain an authenticator setup link.");
+    fallback="This QR code has invalid or unsupported data.";
+    const exportable=true;
+    const result=await importTotp(payload,"Authenticator",exportable);
+    if(generation!==authRender) return;
+    if(!result.entries.length) throw new AuthenticatorInputError("No supported time-based accounts found.");
+    if(result.entries.length===1){
+      el("auth-secret").value=payload; el("auth-secret").dispatchEvent(new Event("input"));
+      if(!el("auth-title").value) el("auth-title").value=result.entries[0].name.replace(/:\s*/,": ").slice(0,120);
+      el("auth-title").focus();
+      return;
+    }
+    const owner=await authOwner();
+    if(!owner){ error.textContent="Sign in again to add an authenticator."; return; }
+    if(generation!==authRender) return;
+    fallback="Could not save to browser storage. Try again.";
+    await authenticator.saveAll(result.entries.map(entry=>({...entry,owner,name:entry.name.replace(/:\s*/,": "),sites:[]})));
+    queueSync();
+    resetAuthForm();
+    await showAuthenticator();
+    el("auth-status").textContent=result.entries.length+" accounts added."+
+      (result.total>1 ? " Transfer part "+result.part+"/"+result.total+"." : "")+
+      (result.skipped ? " "+result.skipped+" skipped." : "")+" Use edit to rename, link sites or remove.";
+  } catch(cause) {
+    if(generation===authRender) error.textContent=cause instanceof AuthenticatorInputError ? cause.message : fallback;
+  } finally { button.disabled=false; }
+});
+el("auth-cancel").onclick=()=>{resetAuthForm();void showAuthenticator();};
 async function showAuthenticator() {
-  const generation=++authRender;clearTimeout(authTimer);
+  const generation=++authRender;clearTimeout(authTimer);closeAuthMenu();
   const owner=await authOwner();
   if(generation!==authRender)return;
   const list=el("auth-list");list.replaceChildren();list.hidden=false;
   el("auth-form").hidden=true;el("auth-add").hidden=!owner;
-  el("auth-status").textContent=owner?"":"Sign in to add an authenticator.";
+  el("auth-status").textContent=owner?"":"Sign in with Papamo, or connect your own pVault server, to add authenticators.";
   if(!owner)return;
   const entries=await authenticator.list(owner);
   if(generation!==authRender)return;
@@ -503,10 +693,10 @@ async function showAuthenticator() {
   }
   await refresh();
 }
-el("scan-page").onclick=async event=>{
-  const button=event.currentTarget, error=el("import-error"), generation=authRender;
-  button.disabled=true;
-  error.textContent="";
+el("scan-page").onclick=async()=>{
+  closeAuthMenu();
+  const status=el("auth-status"), generation=authRender;
+  status.textContent="Scanning this page…";
   try {
     const [tab]=await api.tabs.query({active:true,currentWindow:true});
     if(!tab?.url?.startsWith("https://"))throw new AuthenticatorInputError("Open the HTTPS account setup page and scan again.");
@@ -517,14 +707,11 @@ el("scan-page").onclick=async event=>{
     if(!/^otpauth:\/\/totp\/|^otpauth-migration:\/\/offline\?/i.test(payload))
       throw new AuthenticatorInputError("This QR code does not contain an authenticator setup link.");
     if(generation!==authRender)return;
-    el("qr").value="";
-    el("auth-secret").value=payload;
-    el("auth-secret").dispatchEvent(new Event("input"));
-    el("auth-title").focus();
-    button.textContent="QR code found · Scan again";
+    openAuthForm();
+    await loadFound([],payload);
   } catch(cause) {
-    if(generation===authRender)error.textContent=cause instanceof AuthenticatorInputError ? cause.message : "Could not scan this tab. Upload the QR image or paste its setup key.";
-  } finally {button.disabled=false;}
+    if(generation===authRender)status.textContent=cause instanceof AuthenticatorInputError ? cause.message : "Could not scan this tab. Import the QR image or create it from its setup key.";
+  }
 };
 async function readQr(file, missingMessage="No QR code found. Choose a clear image of the entire QR code.") {
   const image=await createImageBitmap(file);
@@ -540,50 +727,52 @@ async function readQr(file, missingMessage="No QR code found. Choose a clear ima
 el("auth-form").onsubmit=async event=>{
   event.preventDefault();
   const button=event.currentTarget.querySelector(".primary");
-  const owner=await authOwner(), files=Array.from(el("qr").files), text=el("auth-secret").value.trim();
+  const owner=await authOwner(), text=el("auth-secret").value.trim(), chosen=found;
   const error=el("import-error");
   error.textContent="";
   if(!owner){error.textContent="Sign in again to add an authenticator.";return;}
-  if(Boolean(files.length)===Boolean(text)){error.textContent=text?"Choose either pasted text or import files.":"Paste a setup key or link, or choose a file.";return;}
-  if(files.reduce((n,file)=>n+file.size,0)>32*1024*1024 || files.some(file=>file.size>8*1024*1024)){error.textContent="Use files under 8 MB each and 32 MB total.";return;}
+  if(chosen?.loading)return;
+  if(!chosen && !text){error.textContent="Enter a setup key or link.";return;}
+  if(chosen && !chosen.keep.some(Boolean)){error.textContent="Choose at least one account to add.";return;}
   if(button.disabled)return;
   button.disabled=true;
   let fallback="Enter a valid HTTPS site address.";
   try {
     const sites=sitesFrom(el("auth-sites"));
-    const title=el("auth-title").value.trim();
-    const inputs=[];
-    for(const file of files){
-      fallback="Could not read the selected file. Choose a valid QR image or decrypted backup.";
-      if(/\.1pux$/i.test(file.name)) inputs.push(await read1Password(file));
-      else if(/\.(json|2fas|txt|csv)$/i.test(file.name)) inputs.push(await file.text());
-      else inputs.push(await readQr(file));
-    }
-    if(text && !timing.disabled){
-      const secret=text.replace(/\s/g,"");
-      const params=new URLSearchParams({secret,digits:timing.querySelector("select").value,period:timing.querySelector("input").value});
+    const exportable=true;
+    let entries, parts=[], skipped=0, bulk;
+    if(chosen){
+      fallback="Could not read the accounts again. Choose the file or scan again.";
+      const result=await parseSources(chosen.inputs,exportable);
+      if(result.entries.length!==chosen.entries.length) throw new Error("changed");
+      bulk=result.entries.length>1; parts=result.parts; skipped=result.skipped;
+      entries=result.entries.map((entry,index)=>({...entry,name:chosen.names[index].trim() || entry.name,sites:bulk ? [] : sites}))
+        .filter((_,index)=>chosen.keep[index]);
+    } else {
+      const title=el("auth-title").value.trim();
       const name=title || (sites.length ? new URL(sites[0]).hostname : "Authenticator");
-      inputs.push("otpauth://totp/"+encodeURIComponent(name)+"?"+params);
-    }else if(text) inputs.push(text);
-    const entries=[], parts=[];
-    let skipped=0;
-    for(const input of inputs){
-      fallback=files.length?"The backup contains invalid or unsupported data.":"Check that the full authenticator link was pasted.";
-      const result=await importTotp(input,title || (sites.length ? new URL(sites[0]).hostname : "Authenticator"),el("allow-export").checked);
-      entries.push(...result.entries); skipped+=result.skipped;
+      let input=text;
+      if(!timing.disabled){
+        const params=new URLSearchParams({secret:text.replace(/\s/g,""),digits:timing.querySelector("select").value,period:timing.querySelector("input").value});
+        input="otpauth://totp/"+encodeURIComponent(name)+"?"+params;
+      }
+      fallback="Check that the full authenticator link was pasted.";
+      const result=await importTotp(input,name,exportable);
+      if(!result.entries.length){error.textContent="No supported time-based accounts found.";return;}
+      bulk=result.entries.length>1;
+      skipped=result.skipped;
       if(result.total>1) parts.push(result.part+"/"+result.total);
+      entries=result.entries.map(entry=>({...entry,name:bulk ? entry.name : title || entry.name,sites:bulk ? [] : sites}));
     }
-    if(!entries.length){error.textContent="No supported time-based accounts found.";return;}
-    const bulk=entries.length>1 || files.length>1 || inputs.some(input=>/^\s*(otpauth-migration:|\{)/i.test(input));
-    if(await authOwner()!==owner)return;
+    if(await authOwner()!==owner || found!==chosen)return;
     fallback="Could not save to browser storage. Try again.";
-    await authenticator.saveAll(entries.map(entry=>({...entry,owner,name:bulk ? entry.name : title || entry.name,sites:bulk ? [] : sites})));
+    await authenticator.saveAll(entries.map(entry=>({...entry,owner})));
     queueSync();
-    el("auth-form").reset();el("auth-sites").replaceChildren();
+    resetAuthForm();
     await showAuthenticator();
-    el("auth-status").textContent=entries.length+" imported."+ (parts.length?" Transfer parts "+parts.join(", ")+".":"")+
-      (skipped?" "+skipped+" skipped.":"")+(bulk?" Link sites per account.":"");
-  } catch (cause) {error.textContent=cause instanceof AuthenticatorInputError ? cause.message : fallback;}
+    el("auth-status").textContent=(entries.length===1 ? "1 account added." : entries.length+" accounts added.")+
+      (parts.length?" Transfer parts "+parts.join(", ")+".":"")+(skipped?" "+skipped+" skipped.":"")+(bulk?" Link sites per account.":"");
+  } catch (cause) {say(error,cause instanceof AuthenticatorInputError ? cause.message : fallback);}
   finally {button.disabled=false;}
 };
 
@@ -656,16 +845,6 @@ el("export-auth").onclick=async()=>{
 };
 loadingButton("export-auth");
 
-async function updateSyncControls(){
-  const owner=popupAccount?.subject;
-  if(!owner)return;
-  const pref="authVaultEnabled:"+owner;
-  const enabled=!!(await api.storage.local.get(pref))[pref];
-  if(popupAccount?.subject!==owner)return;
-  el("pause-sync").hidden=!enabled;
-  el("vault-label").textContent=enabled?"Sync authenticators now":"Enable encrypted authenticator sync";
-  if(el("auth-form").hidden)el("allow-export").defaultChecked=enabled;
-}
 function queueSync(){
   void api.runtime.sendMessage({type:"vault:sync"}).catch(()=>{});
 }
@@ -674,16 +853,10 @@ el("vault-sync").onclick=async()=>{
   if(!owner)return;
   el("vault-status").textContent="Syncing…";
   try{
-    const result=await api.runtime.sendMessage({type:"vault:sync",enable:true});
+    const result=await api.runtime.sendMessage({type:"vault:sync"});
     if(await authOwner()!==owner)return;
-    el("vault-status").textContent=result.message;
-    await updateSyncControls();
+    say(el("vault-status"),result.message);
   }catch{el("vault-status").textContent="Could not reach sync. Try again.";}
 };
 loadingButton("vault-sync");
-el("pause-sync").onclick=async()=>{
-  const owner=await authOwner();
-  if(!owner)return;
-  await navigator.locks.request("authenticator-writes",()=>api.storage.local.remove("authVaultEnabled:"+owner));
-  await updateSyncControls();el("vault-status").textContent="Sync paused on this device.";
-};
+

@@ -1,21 +1,21 @@
 //! The two logins the extension keeps, with the JSON field names it stores them under:
-//! the pSMS pairing (`pair` in `storage.session`) and the 24-hour Papamo account grant
+//! the pVault pairing (`pair` in `storage.session`) and the 24-hour Papamo account grant
 //! (`autofillAccount`).
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// The hosted pSMS API the extension pairs with after a Papamo sign-in.
+/// The hosted pVault API the extension pairs with after a Papamo sign-in.
 pub const HOSTED_SMS_SERVER: &str = "https://na.sms.papamo.dev/free/v1";
 
-/// A pSMS pairing: the browser token, the 32-character archive key and the server.
+/// A pVault pairing: the browser token, the 32-character archive key and the server.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pair {
     pub key: String,
     pub token: String,
     pub server: String,
-    /// Missing for some local pSMS grants.
+    /// Missing for some local pVault grants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
     /// The Papamo account subject; set for hosted pairings.

@@ -31,7 +31,7 @@ pub const FILE_USAGE: &str = "usage.json";
 /// Hotkey and open at login.
 pub const FILE_SETTINGS: &str = "settings.json";
 
-/// The pSMS session from the app's own sign-in: allowed to read one-time codes only.
+/// The pVault session from the app's own sign-in: allowed to read one-time codes only.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SmsSession {
     pub server: String,
@@ -63,10 +63,10 @@ pub struct Login {
     /// When Plus ends, if it does.
     #[serde(default)]
     pub plus_expires: Option<i64>,
-    /// The pSMS session from the app's own sign-in, before and after unlocking.
+    /// The pVault session from the app's own sign-in, before and after unlocking.
     #[serde(default)]
     pub sms: Option<SmsSession>,
-    /// The pSMS pairing with the archive key: from unlocking, self-hosting or a browser.
+    /// The pVault pairing with the archive key: from unlocking, self-hosting or a browser.
     #[serde(default)]
     pub pair: Option<Pair>,
     /// True when `account` and `sms` came from this app's own sign-in, so signing out revokes
@@ -115,6 +115,15 @@ impl Login {
             .as_deref()
             .unwrap_or(pautofill_core::email::DEFAULT_BASE)
     }
+}
+
+/// How many authenticators may be kept: the plan's limit while a Papamo account is signed in,
+/// since they all sync to it. A self-hosted pVault sets its own limit on its vault.
+pub fn entry_limit(login: &Login, now_ms: i64) -> Option<usize> {
+    login
+        .subject()
+        .is_some()
+        .then(|| totp::item_limit(login.plus(now_ms)))
 }
 
 /// A browser allowed to use the bridge. Only the SHA-256 digest of its token is kept.

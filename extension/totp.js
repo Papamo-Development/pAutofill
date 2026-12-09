@@ -64,19 +64,32 @@ const authenticator = (() => {
     if (!/^[A-Z2-7]{2,1024}=*$/.test(key)) throw new AuthenticatorInputError("Enter a Base32 setup key using letters A–Z and digits 2–7.");
     return parse("otpauth://totp/"+encodeURIComponent(title)+"?secret="+encodeURIComponent(key),exportable);
   }
+  // A Papamo account holds up to its plan's limit, and everything in it syncs.
   function itemLimit(plus) { return plus === true ? 5000 : 5; }
   function limitMessage(limit) {
-    return limit===5 ? "Free includes 5 authenticators. Remove an item or upgrade to Papamo Plus for 5,000." : "Papamo Plus includes 5,000 authenticators. Remove an item before adding more.";
+    // The popup links "upgrade your plan" to the plans on papamo.dev.
+    return limit===5 ? "Free includes 5 authenticators. Remove one, or upgrade your plan." : "Your plan includes 5,000 authenticators. Remove one before adding more.";
   }
-  return {parse,parseInput,origin,generate,itemLimit,limitMessage,
+  // Whose authenticators are in use: the signed-in Papamo account's, or this browser's own
+  // ("local") while a self-hosted pVault is connected without one. Local ones never sync and have
+  // no limit.
+  async function owner() {
+    const {autofillAccount:account,pair}=await api.storage.session.get(["autofillAccount","pair"]);
+    if(account && account.expires>Date.now())return {owner:account.subject,account};
+    if(pair?.token && !pair.subject)return {owner:"local",account:null};
+    return {owner:null,account:null};
+  }
+  return {parse,parseInput,origin,generate,itemLimit,limitMessage,owner,
     list:owner=>run("readonly",s=>s.index("owner").getAll(owner)),
     saveAll:entries=>navigator.locks.request("authenticator-writes",async()=>{
-      const {autofillAccount:account}=await api.storage.session.get("autofillAccount");
-      if(!account || account.expires<=Date.now() || entries.some(entry=>entry.owner!==account.subject))
+      const {owner:current,account}=await owner();
+      if(!current || entries.some(entry=>entry.owner!==current))
         throw new AuthenticatorInputError("Sign in again to add an authenticator.");
-      const limit=itemLimit(account.plus);
-      const count=await run("readonly",s=>s.index("owner").count(account.subject));
-      if(count+entries.length>limit)throw new AuthenticatorInputError(limitMessage(limit));
+      if(account){
+        const limit=itemLimit(account.plus);
+        const count=await run("readonly",s=>s.index("owner").count(account.subject));
+        if(count+entries.length>limit)throw new AuthenticatorInputError(limitMessage(limit));
+      }
       return run("readwrite",store=>{
       let last;
       for(const entry of entries) last=store.add(entry);

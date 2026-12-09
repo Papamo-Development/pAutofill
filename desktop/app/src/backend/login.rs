@@ -1,5 +1,5 @@
 //! "Sign in with Papamo": the loopback hand-off the papamo.dev login page performs for the
-//! `pautofill-desktop` action (`papamo/app/login/desktop-return.ts`), in the shape pSMS for desktop
+//! `pautofill-desktop` action (`papamo/app/login/desktop-return.ts`), in the shape pVault for desktop
 //! uses (`psms/desktop-ui/src/hosted_login.rs`).
 //!
 //! 1. The app listens on `127.0.0.1:{port}` and opens
@@ -10,7 +10,7 @@
 //!    The envelope is the server's public key (65) ‖ IV (12) ‖ ciphertext ‖ GCM tag (16), sealed
 //!    with AES-256-GCM under SHA-256 of the ECDH shared X coordinate, with `state` as the AAD.
 //! 3. The plaintext is the [`Grant`]: a year-long pAutofill receiver session and a year-long
-//!    pSMS session limited to one-time codes.
+//!    pVault session limited to one-time codes.
 
 use std::{collections::HashMap, fmt, net::TcpListener, time::Duration};
 
@@ -72,7 +72,7 @@ pub struct AutofillGrant {
     pub plus_expires: Option<i64>,
 }
 
-/// The pSMS session in a [`Grant`].
+/// The pVault session in a [`Grant`].
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SmsGrant {
     pub server: String,
@@ -145,16 +145,19 @@ impl Grant {
                 super::is_lower_hex(&self.autofill.token, 64),
                 "the pAutofill session",
             ),
-            (super::is_lower_hex(&self.sms.token, 64), "the pSMS session"),
+            (
+                super::is_lower_hex(&self.sms.token, 64),
+                "the pVault session",
+            ),
             (https_url(&self.autofill.server), "the pAutofill server"),
-            (https_url(&self.sms.server), "the pSMS server"),
+            (https_url(&self.sms.server), "the pVault server"),
             (
                 self.autofill.expires > now_ms,
                 "the pAutofill session's expiry",
             ),
             (
                 self.sms.expires.is_none_or(|t| t > now_ms),
-                "the pSMS session's expiry",
+                "the pVault session's expiry",
             ),
         ];
         checks.into_iter().find(|(ok, _)| !ok).map(|(_, what)| what)

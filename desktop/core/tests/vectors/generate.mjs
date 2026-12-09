@@ -219,7 +219,7 @@ const suggestion = suggestionCases.map(([message, hostname, received, time, isUn
   result: extractSuggestion(message, hostname, received, time, isUnbound),
 }));
 
-// pSMS sealed message
+// pVault sealed message
 const smsKey = "0123456789abcdef0123456789abcdef";
 const smsAes = await crypto.subtle.importKey("raw", new TextEncoder().encode(smsKey), "AES-GCM", false, ["encrypt"]);
 const smsIv = new Uint8Array(12).fill(7);

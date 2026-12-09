@@ -1,6 +1,8 @@
 //! The encrypted authenticator vault, ported from `extension/vault.js`.
 //!
-//! The vault key is HKDF-SHA256 over the archive key (UTF-8) with the account subject as salt.
+//! The vault key is HKDF-SHA256 over the archive key (UTF-8) with the account subject as salt,
+//! or [`SELF_HOSTED_SALT`] for a self-hosted pVault, which keeps the vault at
+//! `<server>/authenticator-vault`.
 //! Each item is `base64(iv12 || AES-256-GCM(JSON {"version":1,"entries":[row]}))`. Rows carry the
 //! portable `otpauth://` link from [`crate::totp::to_uri`], so their hashes agree with the
 //! extension's.
@@ -20,6 +22,8 @@ use crate::{crypto, http, js, totp};
 pub const INFO: &str = "papamo/pautofill/authenticator-vault/v1";
 /// The hosted vault service.
 pub const DEFAULT_BASE: &str = "https://autofill.papamo.dev";
+/// The salt in place of an account subject for a self-hosted pVault vault.
+pub const SELF_HOSTED_SALT: &str = "psms";
 /// How long the extension waits for the vault service.
 pub const TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -44,8 +48,14 @@ pub enum VaultError {
     /// The server sent a limit other than 5 or 5,000.
     #[error("Update the sync server before syncing this version.")]
     UnsupportedServer,
+    /// 404 from a self-hosted pVault: it has no vault yet.
+    #[error("Update your pVault server to sync authenticators.")]
+    OutdatedServer,
+    /// 401 from a self-hosted pVault.
+    #[error("Your pVault browser token was refused. Reconnect your server.")]
+    TokenRefused,
     /// The items do not open with this key, or are not valid vault items.
-    #[error("Could not unlock the backup. Reconnect with the original pSMS recovery kit.")]
+    #[error("Could not unlock the backup. Reconnect with the original pVault recovery kit.")]
     Locked,
     #[error("The vault service answered with HTTP {0}")]
     Status(u16),
@@ -316,14 +326,69 @@ fn endpoint(base: &str) -> String {
     http::join(base, "/v1/authenticator-vault?format=2")
 }
 
-/// Reads the vault.
+/// A self-hosted pVault vault's address, from the server's API address.
+pub fn self_hosted_endpoint(server: &str) -> String {
+    format!(
+        "{}/authenticator-vault?format=2",
+        server.trim_end_matches('/')
+    )
+}
+
+/// What a self-hosted vault over its server's limit says, as the extension does.
+pub fn self_hosted_limit_message(limit: usize) -> String {
+    let digits = limit.to_string();
+    let mut grouped = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    format!(
+        "Your pVault server holds up to {grouped} authenticators. Remove one before adding more."
+    )
+}
+
+/// A self-hosted pVault answers 404 before it has a vault, and 401 to a refused browser token.
+fn self_hosted_error(error: VaultError) -> VaultError {
+    match error {
+        VaultError::Status(404) => VaultError::OutdatedServer,
+        VaultError::Unauthorized => VaultError::TokenRefused,
+        other => other,
+    }
+}
+
+/// Reads Papamo's vault.
 pub async fn get(
     client: &reqwest::Client,
     base: &str,
     token: &str,
 ) -> Result<Snapshot, VaultError> {
+    let snapshot = get_at(client, &endpoint(base), token).await?;
+    if snapshot.limit != 5 && snapshot.limit != 5000 {
+        return Err(VaultError::UnsupportedServer);
+    }
+    Ok(snapshot)
+}
+
+/// Reads a self-hosted pVault server's vault, which sets its own limit.
+pub async fn get_self_hosted(
+    client: &reqwest::Client,
+    server: &str,
+    token: &str,
+) -> Result<Snapshot, VaultError> {
+    let snapshot = get_at(client, &self_hosted_endpoint(server), token)
+        .await
+        .map_err(self_hosted_error)?;
+    if snapshot.limit == 0 {
+        return Err(VaultError::UnsupportedServer);
+    }
+    Ok(snapshot)
+}
+
+async fn get_at(client: &reqwest::Client, url: &str, token: &str) -> Result<Snapshot, VaultError> {
     let response = client
-        .get(endpoint(base))
+        .get(url)
         .bearer_auth(token)
         .timeout(TIMEOUT)
         .send()
@@ -331,15 +396,10 @@ pub async fn get(
     if !response.status().is_success() {
         return Err(status_error(response.status().as_u16()));
     }
-    let snapshot: Snapshot = serde_json::from_slice(&response.bytes().await?)
-        .map_err(|_| VaultError::UnsupportedServer)?;
-    if snapshot.limit != 5 && snapshot.limit != 5000 {
-        return Err(VaultError::UnsupportedServer);
-    }
-    Ok(snapshot)
+    serde_json::from_slice(&response.bytes().await?).map_err(|_| VaultError::UnsupportedServer)
 }
 
-/// Replaces the vault at `revision` with `items` (from [`seal_item`]).
+/// Replaces Papamo's vault at `revision` with `items` (from [`seal_item`]).
 pub async fn put(
     client: &reqwest::Client,
     base: &str,
@@ -347,8 +407,37 @@ pub async fn put(
     revision: u64,
     items: &[String],
 ) -> Result<(), VaultError> {
+    put_at(client, &endpoint(base), token, revision, items).await
+}
+
+/// Replaces a self-hosted pVault server's vault at `revision`.
+pub async fn put_self_hosted(
+    client: &reqwest::Client,
+    server: &str,
+    token: &str,
+    revision: u64,
+    items: &[String],
+) -> Result<(), VaultError> {
+    put_at(
+        client,
+        &self_hosted_endpoint(server),
+        token,
+        revision,
+        items,
+    )
+    .await
+    .map_err(self_hosted_error)
+}
+
+async fn put_at(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    revision: u64,
+    items: &[String],
+) -> Result<(), VaultError> {
     let response = client
-        .put(endpoint(base))
+        .put(url)
         .bearer_auth(token)
         .timeout(TIMEOUT)
         .json(&serde_json::json!({ "revision": revision, "items": items }))
@@ -363,6 +452,19 @@ pub async fn put(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn self_hosted_address_and_limit() {
+        assert_eq!(
+            self_hosted_endpoint("https://sms.example.com/v1/"),
+            "https://sms.example.com/v1/authenticator-vault?format=2"
+        );
+        assert_eq!(
+            self_hosted_limit_message(50_000),
+            "Your pVault server holds up to 50,000 authenticators. Remove one before adding more."
+        );
+        assert!(self_hosted_limit_message(7).contains(" 7 "));
+    }
 
     fn row(n: u8, uri: &str, sites: &[&str]) -> Row {
         Row {

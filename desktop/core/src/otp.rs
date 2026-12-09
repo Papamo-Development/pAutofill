@@ -287,7 +287,7 @@ mod tests {
             ("Meet at 1800 hours", None),
             ("Your verification amount is 1,500.00", None),
             ("Your code is 123456. Ref 654321", None),
-            // The extension's word list is English only, unlike pSMS for desktop.
+            // The extension's word list is English only, unlike pVault for desktop.
             ("您的验证码是 552031", None),
             // ASCII-only case folding: the long s is not an "s".
             ("Kode ſign in 123456", None),
