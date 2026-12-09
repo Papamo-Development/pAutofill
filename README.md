@@ -22,7 +22,7 @@ Authenticator suggestions list the entry you last used on that site first, then 
 
 When the pAutofill desktop app runs on the same computer, Settings shows **Connect desktop app**. Choose it and click Allow in the app. The extension then talks to the app at `http://127.0.0.1:47835` with a bridge token kept in local extension storage: it shares its Papamo sign-in and pVault pairing with the app, takes them back from the app after a browser restart instead of asking for the recovery kit (never replacing a sign-in of a different account), keeps export-enabled authenticators in step both ways with the vault's three-way merge, and offers email codes the app receives without the setup tab open. **Disconnect desktop app** forgets the token. Without the app, nothing changes. `bun tests/mock-bridge.ts` runs a stand-in for the app's listener for trying this by hand.
 
-The extension's historical commits were extracted from Papamo-Development/psms through source revision b0700da10f7ee46e9d65d46f2205c61353db1b97. Make new extension changes here. The existing pVault release checkout still packages its historical snapshot. Keep distributing existing release assets until this repository has a published replacement.
+The extension's historical commits were extracted from Papamo-Development/pvault through source revision b0700da10f7ee46e9d65d46f2205c61353db1b97. Make new extension changes here. The existing pVault release checkout still packages its historical snapshot. Keep distributing existing release assets until this repository has a published replacement.
 
 ## Receiver setup
 
