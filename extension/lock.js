@@ -126,6 +126,97 @@
     return Array.from(entropy, b => b.toString(16).padStart(2,"0")).join("");
   }
 
+  // The recovery kit PDF, as desktop/app/src/backend/recovery.rs reads it. Kits from the pVault
+  // app draw uncompressed "01    word" lines; kits from the hosted inbox draw each number and
+  // word separately in zlib streams.
+  const latin = bytes => Array.from(bytes, b => String.fromCharCode(b)).join("");
+
+  /** Text drawn with Tj in a PDF content stream (a latin-1 string), in drawing order. */
+  function drawnText(content) {
+    const out = [];
+    let i = 0;
+    while (i < content.length) {
+      let value, end;
+      if (content[i] === "<" && content[i + 1] !== "<") {
+        end = content.indexOf(">", i);
+        if (end < 0) break;
+        const digits = content.slice(i + 1, end).replace(/[^0-9a-fA-F]/g, "");
+        value = (digits.match(/../g) ?? []).map(pair => String.fromCharCode(parseInt(pair, 16))).join("");
+        end += 1;
+      } else if (content[i] === "(") {
+        let j = i + 1, depth = 0;
+        value = "";
+        while (j < content.length) {
+          const c = content[j];
+          if (c === "\\" && j + 1 < content.length) { value += content[j + 1]; j += 2; continue; }
+          if (c === "(") depth++;
+          else if (c === ")") { if (depth === 0) break; depth--; }
+          value += c; j++;
+        }
+        end = j + 1;
+      } else { i++; continue; }
+      if (/^\s*Tj/.test(content.slice(end, end + 64))) out.push(value.trim());
+      i = end;
+    }
+    return out;
+  }
+
+  /** Inflates zlib data, or null; stops at 4 MB so a hostile file cannot grow without bound. */
+  async function inflate(data) {
+    try {
+      const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+      const parts = [];
+      let size = 0;
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > 4 << 20) { await reader.cancel(); break; }
+        parts.push(value);
+      }
+      return latin(new Uint8Array(await new Blob(parts).arrayBuffer()));
+    } catch { return null; }
+  }
+
+  /** The archive key from a recovery kit PDF or a text file with the words or the key (bytes),
+   *  or null. */
+  async function kitKey(bytes) {
+    const pdf = latin(bytes);
+    if (!pdf.startsWith("%PDF")) {
+      try { return await recoveryKey(new TextDecoder("utf-8", {fatal:true}).decode(bytes)); } catch { return null; }
+    }
+    const contents = [pdf];
+    let at = 0;
+    for (;;) {
+      const start = pdf.indexOf("stream", at);
+      if (start < 0) break;
+      at = start + 6;
+      if (pdf.slice(start - 3, start) === "end") continue;
+      let body = start + 6;
+      if (pdf[body] === "\r") body++;
+      if (pdf[body] === "\n") body++;
+      const stop = pdf.indexOf("endstream", body);
+      if (stop < 0) break;
+      let last = stop;
+      while (last > body && (pdf[last - 1] === "\n" || pdf[last - 1] === "\r")) last--;
+      const inflated = await inflate(bytes.slice(body, last));
+      if (inflated) contents.push(inflated);
+    }
+    const texts = contents.flatMap(drawnText);
+    const number = s => /^\d\d$/.test(s) && +s >= 1 && +s <= 12 ? +s : 0;
+    const words = new Array(12).fill(null);
+    texts.forEach((text, i) => {
+      const parts = text.split(/\s+/).filter(Boolean);
+      const n = number(parts[0] ?? "");
+      if (!n || words[n - 1]) return;
+      if (parts.length === 2) words[n - 1] = parts[1].toLowerCase();
+      else if (parts.length === 1 && /^[a-z]+$/.test(texts[i + 1] ?? "")) words[n - 1] = texts[i + 1];
+    });
+    if (words.every(Boolean)) return recoveryKey(words.join(" "));
+    const key = texts.find(t => t.length === 32 && !t.includes(" ") && /^[\x21-\x7e]+$/.test(t));
+    return key ?? null;
+  }
+
   /** Signs in with the Papamo username and password, and the recovery words when given.
    *  Returns the account grant. Throws an Error with the message to show. */
   async function signIn(username, password, words) {
@@ -155,11 +246,12 @@
     return autofillAccount;
   }
 
-  /** Unlocks text messages with the recovery words after signing in. Throws an Error with the
+  /** Unlocks text messages with the recovery words, or the bytes of the recovery kit PDF, after
+   *  signing in. Throws an Error with the
    *  message to show. */
   async function addKey(words) {
-    const key = await recoveryKey(words);
-    if (!key) throw Error("Check your 12 recovery words.");
+    const key = typeof words === "string" ? await recoveryKey(words) : await kitKey(words);
+    if (!key) throw Error(typeof words === "string" ? "Check your 12 recovery words." : "This file doesn't look like a pVault recovery kit.");
     const {autofillAccount:a, smsGrant} = await api.storage.session.get(["autofillAccount","smsGrant"]);
     if (!a || !smsGrant) throw Error("Sign in again.");
     const pair = {personalKit:true, key, token:smsGrant.token, server:smsGrant.server, subject:a.subject, username:a.username};
@@ -188,5 +280,5 @@
     await api.storage.session.set({locked:false});
   }
 
-  globalThis.pautofillLock = {IDLE, isLocked, lockNow, touch, unlock, signIn, addKey, page, who, recoveryKey, forget};
+  globalThis.pautofillLock = {IDLE, isLocked, lockNow, touch, unlock, signIn, addKey, page, who, recoveryKey, kitKey, forget};
 })();

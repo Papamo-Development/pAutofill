@@ -50,6 +50,20 @@ act(forms.recovery,"recovery-button","recovery-error",async()=>{
   await pautofillLock.addKey(el("words").value);
   el("words").value="";
 });
+el("kit").onclick=()=>el("kit-file").click();
+el("kit-file").onchange=async()=>{
+  const file=el("kit-file").files[0];
+  el("kit-file").value="";
+  if(!file)return;
+  el("kit").disabled=true;el("recovery-error").textContent="";
+  try{
+    // Kits are a few kilobytes.
+    if(file.size>8<<20)throw Error("This file doesn't look like a pVault recovery kit.");
+    await pautofillLock.addKey(new Uint8Array(await file.arrayBuffer()));
+    await route();
+  }catch(why){el("recovery-error").textContent=why.message||"The file could not be opened.";}
+  finally{el("kit").disabled=false;}
+};
 el("log-out").onclick=async()=>{await pautofillLock.forget();el("unlock-password").value="";await route();};
 el("skip").onclick=async()=>{
   const {autofillAccount}=await api.storage.session.get("autofillAccount");

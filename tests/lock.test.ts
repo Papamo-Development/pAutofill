@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
+import {deflateSync} from "node:zlib";
 
 // extension/lock.js against in-memory storage and a stand-in for papamo.dev's password route,
 // where "right" is the password (and "new" once it has been changed).
@@ -16,7 +17,7 @@ type Lock = {
   isLocked(): Promise<boolean>; lockNow(): Promise<boolean>; touch(): Promise<void>;
   unlock(p: string): Promise<void>; signIn(u: string, p: string, w?: string): Promise<{subject: string}>;
   who(): Promise<{username: string; subject: string} | null>; forget(): Promise<void>;
-  recoveryKey(w: string): Promise<string | null>; addKey(w: string): Promise<void>;
+  recoveryKey(w: string): Promise<string | null>; addKey(w: string | Uint8Array): Promise<void>; kitKey(b: Uint8Array): Promise<string | null>;
   page(): Promise<"unlock" | "sign-in" | "recovery" | null>;
 };
 let lock: Lock;
@@ -161,4 +162,28 @@ test("skipping the recovery words, and logging out from the lock", async () => {
   await lock.forget();
   expect(await lock.page()).toBe("sign-in");
   expect(await lock.who()).toBe(null);
+});
+
+test("reads the recovery kit PDF from the pVault app and from the hosted inbox", async () => {
+  const list = words.split(" ");
+  const key = await lock.recoveryKey(words);
+  const ascii = (text: string) => new TextEncoder().encode(text);
+  // The pVault app draws "01    word" as literal strings, uncompressed.
+  const app = "%PDF-1.7\n5 0 obj\n<< /Length 0 >>\nstream\nBT /Body 28 Tf 44 783 Td (pVault) Tj ET\n"
+    + list.map((w, i) => `BT /Body 15 Tf 64 461 Td (${String(i + 1).padStart(2, "0")}    ${w}) Tj ET\n`).join("")
+    + "endstream\nendobj\n%%EOF";
+  expect(await lock.kitKey(ascii(app))).toBe(key);
+  // The hosted inbox draws each number and word as separate hex strings in a zlib stream.
+  const hexOf = (t: string) => Buffer.from(t).toString("hex").toUpperCase();
+  const ops = list.map((w, i) => `BT <${hexOf(String(i + 1).padStart(2, "0"))}> Tj ET BT <${hexOf(w)}> Tj ET\n`).join("");
+  const hosted = Buffer.concat([Buffer.from("%PDF-1.7\n1 0 obj << /Length 1 /Filter /FlateDecode >>\nstream\n"),
+    deflateSync(ops), Buffer.from("\nendstream\nendobj\n%%EOF")]);
+  expect(await lock.kitKey(new Uint8Array(hosted))).toBe(key);
+  expect(await lock.kitKey(ascii("%PDF-1.7 nothing here"))).toBe(null);
+  expect(await lock.kitKey(ascii(words + "\n"))).toBe(key);
+
+  await lock.signIn("ana", "right");
+  await expect(lock.addKey(ascii("%PDF-1.7 nothing here"))).rejects.toThrow("recovery kit");
+  await lock.addKey(new Uint8Array(hosted));
+  expect(await lock.page()).toBe(null);
 });
