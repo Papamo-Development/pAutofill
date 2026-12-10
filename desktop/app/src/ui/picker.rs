@@ -562,6 +562,9 @@ pub fn toggle(cx: &mut App) {
             |window, cx| {
                 #[cfg(target_os = "macos")]
                 super::backdrop::arrow(window, arrow.top, MARGIN.into(), (LAP - JOIN).into());
+                // Elsewhere the panel draws its own arrow and this window is never opened.
+                #[cfg(not(target_os = "macos"))]
+                let _ = window;
                 cx.new(|_| Pointer { top: arrow.top })
             },
         )

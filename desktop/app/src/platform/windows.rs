@@ -510,7 +510,8 @@ const RUN_KEY: windows::core::PCWSTR =
     windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: windows::core::PCWSTR = windows::core::w!("pAutofill");
 
-/// Whether pAutofill opens at sign-in.
+/// Whether pAutofill opens at sign-in. Always known here; the Mac may not know.
+#[allow(clippy::unnecessary_wraps, reason = "the same signature as on the Mac")]
 pub fn opens_at_login() -> Option<bool> {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
     // SAFETY: only asks whether the value exists; no buffer is passed.
