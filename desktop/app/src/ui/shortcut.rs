@@ -154,9 +154,17 @@ impl Recorder {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.held = event.modifiers;
-        if event.modifiers.modified() {
+        let (was, now) = (self.held, event.modifiers);
+        self.held = now;
+        // Pressing another modifier starts a new shortcut; letting go of the keys keeps the
+        // one just pressed, whichever key is released first.
+        let pressed = (now.control && !was.control)
+            || (now.alt && !was.alt)
+            || (now.shift && !was.shift)
+            || (now.platform && !was.platform);
+        if pressed {
             self.chosen = None;
+            self.problem = None;
         }
         cx.notify();
     }
@@ -174,8 +182,10 @@ impl Render for Recorder {
         let hint: SharedString = self.problem.clone().unwrap_or_else(|| {
             if self.chosen.is_some() {
                 "Save to use it, or press other keys.".into()
+            } else if cfg!(target_os = "macos") {
+                "Press the keys together, such as ⌃ ⇧ K.".into()
             } else {
-                "Press the keys together, such as Ctrl, Shift and 6.".into()
+                "Press the keys together, such as Ctrl + Shift + K.".into()
             }
         });
         div()
