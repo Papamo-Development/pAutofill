@@ -1,6 +1,6 @@
 [package]
 name = "pautofill-desktop"
-version = "0.4.5"
+version = "0.4.6"
 description = "pAutofill for desktop: one-time codes in any app, from a hotkey."
 edition.workspace = true
 license.workspace = true
