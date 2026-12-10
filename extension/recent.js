@@ -33,7 +33,8 @@ const recentCodes = (() => {
     add: incoming => update(rows => {
       for (const item of incoming) {
         const row = {...item, receivedAt:receivedTime(item)};
-        if (!/^\d{4,8}$/.test(row.code) || !Number.isFinite(row.receivedAt) || !Number.isFinite(row.expires)) continue;
+        // Email codes may hold letters ("ab12cd34"); every code has a digit.
+        if (!/^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(row.code) || !Number.isFinite(row.receivedAt) || !Number.isFinite(row.expires)) continue;
         // The setup tab and the desktop app can both deliver one email; they may name its sender differently.
         const same = rows.find(other => other.owner === row.owner && other.source === row.source && other.code === row.code &&
           (other.label === row.label || (row.source === "Email" && Math.abs(other.expires - row.expires) < 60_000)));

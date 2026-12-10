@@ -94,7 +94,7 @@ async function receive(line, privateKey, signal) {
     setStatus("Confirmation received. Review the request on Google.");
     clearTimeout(confirmExpiry);
     confirmExpiry = setTimeout(() => { el("confirm").hidden=true; el("confirm").removeAttribute("href"); },ttl);
-  } else if (event.kind === "otp" && /^\d{4,8}$/.test(event.value)) {
+  } else if (event.kind === "otp" && /^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(event.value)) {
     void recentCodes.add([{owner:historyOwner,source:"Email",label:event.sender??"",code:event.value,expires:event.expires}]).catch(()=>{});
     otp = {code:event.value,expires:event.expires,sender:"email alias",verified:false};
     clearTimeout(expiry);

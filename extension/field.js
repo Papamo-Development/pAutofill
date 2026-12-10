@@ -24,7 +24,7 @@
   // one, a short numeric box, or a row of one-digit boxes. Promo, gift and postal codes are not.
   function eligible(el){
     if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly || !TEXTLIKE.includes(el.type)) return false;
-    if (el.value && !/^\d{1,8}$/.test(el.value)) return false;
+    if (el.value && !/^[A-Za-z0-9]{1,8}$/.test(el.value)) return false;
     if (el.autocomplete.split(/\s+/).includes("one-time-code")) return true;
     if (el.value && el.type==="password") return false;
     const label=[el.name,el.id,el.placeholder,el.getAttribute("aria-label"),el.getAttribute("aria-labelledby")&&document.getElementById(el.getAttribute("aria-labelledby"))?.textContent,...[...(el.labels??[])].map(l=>l.textContent)].join(" ");

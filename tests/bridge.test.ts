@@ -203,6 +203,16 @@ test("recent codes keep one row when both sources list the same email", async ()
   expect(await recentCodes.list()).toHaveLength(1);
 });
 
+test("recent codes take letters and digits but not words", async () => {
+  const {recentCodes} = load();
+  await recentCodes.add([
+    {owner: "account:42", source: "Email", label: "a", code: "ab12cd34", expires: now + 300000},
+    {owner: "account:42", source: "Email", label: "b", code: "welcome", expires: now + 300000},
+    {owner: "account:42", source: "Email", label: "c", code: "ab12cd34ef", expires: now + 300000},
+  ]);
+  expect((await recentCodes.list()).map(row => row.code)).toEqual(["ab12cd34"]);
+});
+
 test("server-sent events are split into typed events", () => {
   const {bridge} = load();
   const {events, rest} = bridge.readEvents('event: ready\n\n: keep-alive\n\nevent: email\ndata: {"code":"1"}\r\n\r\nevent: sess');

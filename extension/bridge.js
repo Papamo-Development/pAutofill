@@ -70,7 +70,7 @@ const bridge = (() => {
     const spent = code => typeof code === "string" && used.some(row => row.code === code && row.expires > now);
     if (tab?.expires > now && !spent(tab.code))
       return tab.offer ? {offer:tab.offer, expires:tab.expires} : tab;
-    if (app?.expires > now && /^\d{4,8}$/.test(app.code) && !spent(app.code))
+    if (app?.expires > now && /^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(app.code) && !spent(app.code))
       return {offer:"app:" + app.id, expires:app.expires};
     return null;
   }
@@ -80,7 +80,7 @@ const bridge = (() => {
   function emailEvent(data, now) {
     let event;
     try { event = JSON.parse(data); } catch { return null; }
-    if (!/^\d{4,8}$/.test(event?.code ?? "") || !Number.isFinite(event.expires) || event.expires <= now) return null;
+    if (!/^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(event?.code ?? "") || !Number.isFinite(event.expires) || event.expires <= now) return null;
     return {code:event.code, expires:Math.min(event.expires, now + 300000),
       sender:typeof event.sender === "string" ? event.sender.slice(0, 200) : ""};
   }

@@ -148,6 +148,14 @@ static GMAIL_LINK: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 
+/// 4 to 8 letters and digits with at least one digit: an email code such as `482913` or
+/// `ab12cd34`, as the receiver and the extension accept it.
+fn code_shaped(s: &str) -> bool {
+    (4..=8).contains(&s.len())
+        && s.bytes().all(|b| b.is_ascii_alphanumeric())
+        && s.bytes().any(|b| b.is_ascii_digit())
+}
+
 fn all_digits(s: &str, len: std::ops::RangeInclusive<usize>) -> bool {
     len.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -160,12 +168,12 @@ impl Event {
         (ttl > 0).then_some(ttl)
     }
 
-    /// Whether the value has the shape the extension accepts for its kind: 4 to 8 digits for a
-    /// code, 6 digits and a 48-hex proof for a setup code, a Google `vf-` link for a Gmail
+    /// Whether the value has the shape the extension accepts for its kind: 4 to 8 letters and digits
+    /// for a code, 6 digits and a 48-hex proof for a setup code, a Google `vf-` link for a Gmail
     /// confirmation.
     pub fn is_well_formed(&self) -> bool {
         match self.kind {
-            EventKind::Otp => all_digits(&self.value, 4..=8),
+            EventKind::Otp => code_shaped(&self.value),
             EventKind::SetupCode => {
                 all_digits(&self.value, 6..=6)
                     && self.proof.as_deref().is_some_and(|p| {
@@ -272,6 +280,9 @@ mod tests {
     fn shapes_match_the_extension() {
         assert!(event(EventKind::Otp, "1234", None).is_well_formed());
         assert!(!event(EventKind::Otp, "123", None).is_well_formed());
+        assert!(event(EventKind::Otp, "ab12cd34", None).is_well_formed());
+        assert!(!event(EventKind::Otp, "welcome", None).is_well_formed());
+        assert!(!event(EventKind::Otp, "ab12-cd3", None).is_well_formed());
         assert!(event(EventKind::SetupCode, "032105", Some(&"ab".repeat(24))).is_well_formed());
         assert!(!event(EventKind::SetupCode, "032105", Some("AB")).is_well_formed());
         assert!(

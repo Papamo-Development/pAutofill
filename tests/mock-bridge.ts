@@ -107,7 +107,7 @@ if (import.meta.main) {
   console.log("Type `email 123456` to send an email code event, `auth` or `session` to send a change event.");
   for await (const line of console) {
     const [command, value] = line.trim().split(/\s+/);
-    if (command === "email" && /^\d{4,8}$/.test(value ?? "")) mock.send("email", {code: value, expires: Date.now() + 300000, sender: "mock"});
+    if (command === "email" && /^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(value ?? "")) mock.send("email", {code: value, expires: Date.now() + 300000, sender: "mock"});
     else if (command === "auth") mock.send("authenticators");
     else if (command === "session") mock.send("session");
   }

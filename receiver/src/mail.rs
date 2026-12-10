@@ -14,6 +14,23 @@ static AFTER: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)\b([0-9]{4,8})\s+is\s+your\s+(?:verification code|security code|one[- ]time (?:code|password)|login code|sign[- ]in code|passcode|OTP|code)\b",
     )
 });
+// A code alone on its line under a sentence that names it and ends in a colon ("Here is the
+// security code needed to log in:", then "ab12cd34"). Only this form may hold letters.
+static ON_ITS_LINE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?im)^([^\n]*\b(?:verification code|security code|one[- ]time (?:code|password)|login code|sign[- ]in code|passcode|OTP|code)\b[^\n]{0,80}):[ \t]*\n(?:[ \t]*\n){0,6}[ \t]*([A-Za-z0-9]{4,8})[ \t]*$",
+    )
+});
+static NOT_A_LOGIN: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)promo|coupon|discount|gift|voucher|referral|invite|postal|zip"));
+static BREAKS: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)<br\s*/?>|</(?:p|div|td|tr|li|h[1-6])>"));
+/// 4 to 8 letters and digits with at least one digit, the shape every surface accepts.
+pub fn code_shaped(value: &str) -> bool {
+    (4..=8).contains(&value.len())
+        && value.bytes().all(|b| b.is_ascii_alphanumeric())
+        && value.bytes().any(|b| b.is_ascii_digit())
+}
 static URLS: LazyLock<Regex> = LazyLock::new(|| pattern(r#"https://[^\s<>"']+"#));
 static GOOGLE_PATH: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"^/mail/vf-(?:[a-zA-Z0-9_=-]+|(?:%5B|\[)[a-zA-Z0-9_=-]+(?:%5D|\])-[a-zA-Z0-9_=-]+)$")
@@ -61,7 +78,7 @@ pub fn parse(raw: &[u8]) -> Option<Value> {
             .captures(&content)
             .map(|c| json!({"kind":"setup-code","value":&c[1],"sender":sender}));
     }
-    let mut code = None;
+    let mut code: Option<&str> = None;
     for re in [&*BEFORE, &*AFTER] {
         for c in re.captures_iter(&content) {
             let value = c.get(1)?.as_str();
@@ -70,6 +87,22 @@ pub fn parse(raw: &[u8]) -> Option<Value> {
             }
             code = Some(value)
         }
+    }
+    let lines = format!(
+        "{text}\n{}",
+        TAG.replace_all(&BREAKS.replace_all(&html, "$0\n"), "")
+    )
+    .replace("\r\n", "\n")
+    .replace('\r', "\n");
+    for c in ON_ITS_LINE.captures_iter(&lines) {
+        let value = c.get(2)?.as_str();
+        if NOT_A_LOGIN.is_match(&c[1]) || !code_shaped(value) {
+            continue;
+        }
+        if code.is_some_and(|x| x != value) {
+            return None;
+        }
+        code = Some(value)
     }
     let mut event = json!({"kind":"otp","value":code?});
     if !sender.is_empty() && sender.len() <= 254 {
@@ -92,6 +125,38 @@ mod tests {
             event("s@example.org", "", "012345 is your login code").unwrap()["value"],
             "012345"
         );
+    }
+    #[test]
+    fn finds_a_code_alone_on_its_line() {
+        let body = "Dear customer,\r\n\r\nHere is the security code needed to log into your account:\r\n\r\nab12cd34\r\n\r\nWe sent you this message because a device logged in.";
+        assert_eq!(
+            event("s@example.org", "Session Verification", body).unwrap()["value"],
+            "ab12cd34"
+        );
+        let html =
+            "Here is the security code needed to log in:\n<br/><br/>\nab12cd34\n<br/><br/>\nThanks";
+        let raw = format!(
+            "From: s@example.org\r\nSubject: Sign in\r\nContent-Type: text/html\r\n\r\n{html}"
+        );
+        assert_eq!(parse(raw.as_bytes()).unwrap()["value"], "ab12cd34");
+        assert_eq!(
+            event("s@example.org", "", "Your verification code:\n\n482913").unwrap()["value"],
+            "482913"
+        );
+    }
+    #[test]
+    fn leaves_words_promos_and_conflicts_alone() {
+        assert!(event("s@example.org", "", "Your security code:\n\nwelcome").is_none());
+        assert!(event("s@example.org", "", "Your promo code:\n\nSAVE20").is_none());
+        assert!(
+            event(
+                "s@example.org",
+                "",
+                "Your login code:\n\nab12cd34\n\ncode: 123456"
+            )
+            .is_none()
+        );
+        assert!(event("s@example.org", "", "Security code needed below\nab12cd34").is_none());
     }
     #[test]
     fn recognizes_scoped_confirmation_and_forwarded_setup() {

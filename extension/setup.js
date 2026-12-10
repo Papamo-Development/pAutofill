@@ -193,7 +193,7 @@ async function listen(addInbox=false){
           renderDigits();
           };
           if(el("verify").hidden)earlySuggestion=offer;else offer();
-        }else if(event.kind==="otp"&&/^\d{4,8}$/.test(event.value)){
+        }else if(event.kind==="otp"&&/^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(event.value)){
           void recentCodes.add([{owner:"account:"+account.subject,source:"Email",label:event.sender??"",code:event.value,expires:event.expires}]).catch(()=>{});
           clearTimeout(codeTimer);code={id:crypto.randomUUID(),value:event.value,expires:event.expires};
           codeTimer=setTimeout(()=>{code=undefined;},ttl);
