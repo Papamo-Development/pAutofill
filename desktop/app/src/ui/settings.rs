@@ -933,6 +933,8 @@ impl Settings {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.scanning = false;
+                // Minimizing handed the front to another app: take it back with the window.
+                cx.activate(true);
                 window.activate_window();
                 match found {
                     Ok(found) => this.show_found(found, window, cx),

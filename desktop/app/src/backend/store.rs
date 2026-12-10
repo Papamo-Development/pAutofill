@@ -49,7 +49,13 @@ impl KeyringStore {
     }
 
     fn entry(name: &str) -> Result<keyring::Entry, StoreError> {
-        keyring::Entry::new(SERVICE, name).map_err(|_| StoreError::Keychain)
+        // The demo keeps its own items, so recording one never touches real sign-ins or codes.
+        let service = if std::env::var_os("PAUTOFILL_DEMO").is_some() {
+            "dev.papamo.pautofill.demo"
+        } else {
+            SERVICE
+        };
+        keyring::Entry::new(service, name).map_err(|_| StoreError::Keychain)
     }
 }
 

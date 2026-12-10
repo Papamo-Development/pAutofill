@@ -186,7 +186,12 @@ fn data_dir() -> PathBuf {
         (_, Some(home)) => PathBuf::from(home).join(".local/share"),
         (_, None) => std::env::temp_dir(),
     };
-    base.join("pAutofill")
+    // The demo has its own folder as well as its own keychain items: see `store`.
+    base.join(if std::env::var_os("PAUTOFILL_DEMO").is_some() {
+        "pAutofill Demo"
+    } else {
+        "pAutofill"
+    })
 }
 
 /// What a launch asks the running app to do.
@@ -235,7 +240,7 @@ impl Ask {
             Self::Pick => ui::picker::toggle(cx),
             Self::Offer => ui::mini::show(
                 ui::mini::Offer {
-                    source: "BPI".into(),
+                    source: "Northwind Bank".into(),
                     kind: "Text message",
                     code: "234200".into(),
                 },

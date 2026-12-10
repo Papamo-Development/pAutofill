@@ -54,3 +54,14 @@ tokio = { version = "1", features = ["time"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 zeroize = { version = "1", features = ["derive"] }
+
+# Reading a QR code from a whole screen takes seconds unoptimised; optimise just these in
+# debug builds so Scan screen behaves there as it does in a release.
+[profile.dev.package.rqrr]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3

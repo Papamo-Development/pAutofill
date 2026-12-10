@@ -95,7 +95,30 @@ pub(super) fn now_ms() -> i64 {
 pub(super) fn load(context: &str, cx: &App) -> (Vec<Rc<Item>>, i64) {
     let now = now_ms();
     if std::env::var_os("PAUTOFILL_DEMO").is_some() {
-        return (demo(now), now + 1000);
+        let mut items = demo(now);
+        // Accounts added while trying the demo, such as one from Scan screen, join its rows.
+        if let Some(service) = cx.try_global::<crate::Service>() {
+            for row in service.0.codes(context, now).totp {
+                if !items.iter().any(|item| *item.name == *row.name) {
+                    items.push(Rc::new(Item {
+                        section: Section::Totp,
+                        id: row.id,
+                        name: row.name.into(),
+                        detail: row.detail.into(),
+                        code: row.code.into(),
+                        at_ms: None,
+                        expires_ms: row.expires_ms,
+                        period: row.period,
+                    }));
+                }
+            }
+            let first = items
+                .iter()
+                .position(|item| item.at_ms.is_none())
+                .unwrap_or(0);
+            items[first..].sort_by_key(|item| item.name.to_lowercase());
+        }
+        return (items, now + 1000);
     }
     let Some(service) = cx.try_global::<crate::Service>() else {
         return (Vec::new(), i64::MAX);
