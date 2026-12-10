@@ -54,6 +54,9 @@ struct Recorder {
     held: Modifiers,
     /// The shortcut pressed, ready to save.
     chosen: Option<(HotKeyModifiers, Code)>,
+    /// Every key has been let go since the last shortcut was pressed, so the next modifier
+    /// pressed starts a new one.
+    released: bool,
     problem: Option<SharedString>,
     caps: Caps,
     muted: Hsla,
@@ -144,6 +147,7 @@ impl Recorder {
             return;
         }
         self.chosen = Some((hotkey_modifiers(mods), key));
+        self.released = false;
         self.problem = None;
         cx.notify();
     }
@@ -156,13 +160,18 @@ impl Recorder {
     ) {
         let (was, now) = (self.held, event.modifiers);
         self.held = now;
-        // Pressing another modifier starts a new shortcut; letting go of the keys keeps the
-        // one just pressed, whichever key is released first.
+        // A shortcut once pressed stays until every key has been let go and a modifier is
+        // pressed again. Windows can report the keys changing while they are released, so
+        // nothing short of a fresh press clears it.
+        if !now.modified() {
+            self.released = true;
+            return cx.notify();
+        }
         let pressed = (now.control && !was.control)
             || (now.alt && !was.alt)
             || (now.shift && !was.shift)
             || (now.platform && !was.platform);
-        if pressed {
+        if pressed && (self.chosen.is_none() || self.released) {
             self.chosen = None;
             self.problem = None;
         }
@@ -232,6 +241,7 @@ pub fn open(caps: Caps, muted: Hsla, danger: Hsla, window: &mut Window, cx: &mut
         focus: cx.focus_handle(),
         held: Modifiers::default(),
         chosen: None,
+        released: true,
         problem: None,
         caps,
         muted,
