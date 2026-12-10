@@ -239,7 +239,8 @@ el("test-form").onsubmit=async event=>{
   status("Sending test code…");
   try {
     const response=await fetch(receiver+"/v1/setup/test",{method:"POST",credentials:"omit",redirect:"error",
-      signal:connection.signal,headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},
+      // A server that doesn't answer leaves the page spinning; give up after 20 seconds.
+      signal:AbortSignal.any([connection.signal,AbortSignal.timeout(20000)]),headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},
       body:JSON.stringify({email:recipient})});
     if(connection.signal.aborted)return;
     if(response.status===202){
@@ -253,7 +254,7 @@ el("test-form").onsubmit=async event=>{
     else if(response.status===429)status("Send limit reached. Try again later.");
     else if(response.status===400)status("Enter the inbox address that forwards to your alias.");
     else status("Could not send the test email. Try again.");
-  } catch {if(!connection.signal.aborted)status("Could not send the test email. Try again.");}
+  } catch (error) {if(!connection.signal.aborted)status(error?.name==="TimeoutError"?"The pAutofill email server didn't answer. Try again in a minute.":"Could not send the test email. Try again.");}
   finally {if(!connection.signal.aborted){earlySuggestion=undefined;el("test-send").disabled=el("test-email").disabled=el("test-back").disabled=false;el("test-send").removeAttribute("aria-busy");}}
 };
 el("manage").onclick=()=>{void listen(true);};
