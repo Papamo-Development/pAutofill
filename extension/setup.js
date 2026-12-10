@@ -2,7 +2,7 @@ const api=globalThis.browser??chrome;
 const el=id=>document.getElementById(id);
 const status=text=>{el("status").textContent=text;};
 const site="https://www.papamo.dev", receiver="https://autofill.papamo.dev";
-let account, loginTab, exchanging=false, listener, code, codeTimer, linkTimer, expiredTimer;
+let account, exchanging=false, listener, code, codeTimer, linkTimer, expiredTimer;
 let earlySuggestion, addingInbox=false;
 const sample = el("test-code");
 function renderDigits() {
@@ -118,34 +118,20 @@ async function adopt(grant) {
   expiredTimer=setTimeout(()=>{clearAccount();status("Sign in again to keep receiving email.");},account.expires-Date.now());
   await advance(true);
 }
-el("login").onclick=async()=>{
+el("login-form").onsubmit=async event=>{
+  event.preventDefault();
+  if(exchanging)return;
+  exchanging=true;el("login").disabled=true;
   try{
-    if(!await api.permissions.request({origins:[site+"/*",receiver+"/*"]}))return;
-    if(loginTab)await api.tabs.remove(loginTab).catch(()=>{});
-    const tab=await api.tabs.create({url:"about:blank",active:true});loginTab=tab.id;
-    await api.tabs.update(loginTab,{url:site+"/login?product=pautofill",active:true});
-    await api.windows.update(tab.windowId,{focused:true});
-    status("Finish signing in on Papamo.");
-  }catch{status("Could not open Papamo. Try again.");}
+    if(!await api.permissions.request({origins:[site+"/*",receiver+"/*","https://na.sms.papamo.dev/*"]}))return;
+    status("Signing in…");
+    const grant=await pautofillLock.signIn(el("login-username").value,el("login-password").value,el("login-words").value);
+    el("login-password").value=el("login-words").value="";
+    el("signin-intro").textContent="Use the account you use for pVault. Your email alias follows this account across browsers.";
+    status("");await adopt(grant);
+  }catch(error){status(error.message);}
+  finally{exchanging=false;el("login").disabled=false;}
 };
-api.tabs.onUpdated.addListener(async(id,change,tab)=>{
-  if(id!==loginTab || exchanging || change.status!=="complete" || tab.url!==site+"/autofill/connected")return;
-  exchanging=true;
-  try{
-    const [response]=await api.scripting.executeScript({target:{tabId:id},func:async()=>{
-      if(location.origin!=="https://www.papamo.dev" || location.pathname!=="/autofill/connected")return;
-      const r=await fetch("/login/api/pautofill-account",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",headers:{"Content-Type":"application/json"},body:"{}"});
-      if(r.ok)return r.json();
-    }});
-    const grant=response?.result;
-    if(!/^[a-f0-9]{64}$/.test(grant?.token??"") || !grant.subject || !grant.username || !(grant.expires>Date.now()))throw Error();
-    const {pair}=await api.storage.session.get("pair");
-    if(pair && pair.subject!==grant.subject)await api.storage.session.remove(["pair","signin"]);
-    await api.storage.session.set({autofillAccount:grant});loginTab=undefined;
-    await api.tabs.remove(id);await adopt(grant);status("");
-  }catch{status("Could not connect your Papamo account. Choose Continue to retry.");}
-  finally{exchanging=false;}
-});
 el("sms-connect").onclick=async()=>{
   try {
     if(!await api.permissions.request({origins:[site+"/*","https://na.sms.papamo.dev/*"]}))return;
@@ -279,8 +265,19 @@ el("skip-inbox").onclick=()=>{
   el("manage").focus();
 };
 el("retry").onclick=()=>{void listen(addingInbox);};
-el("logout").onclick=async()=>{clearAccount();await api.storage.session.remove(["autofillAccount","pair","signin"]);status("Disconnected from this browser.");};
+el("logout").onclick=async()=>{clearAccount();await api.storage.session.remove(["autofillAccount","pair","signin"]);await pautofillLock.forget();status("Disconnected from this browser.");};
 window.addEventListener("pagehide",stop);
-api.storage.session.get("autofillAccount").then(({autofillAccount})=>adopt(autofillAccount));
+// While locked, only signing in again shows here; it unlocks pAutofill too.
+(async()=>{
+  const {autofillAccount}=await api.storage.session.get("autofillAccount");
+  if(await pautofillLock.isLocked()){
+    clearAccount();
+    const id=await pautofillLock.who();
+    if(id)el("login-username").value=id.username;
+    el("signin-intro").textContent="pAutofill is locked. Sign in again with your recovery words, or unlock it from the toolbar with your password.";
+    return;
+  }
+  await adopt(autofillAccount);
+})();
 
 for (const id of ["login","sms-connect"]) loadingButton(id);

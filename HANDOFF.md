@@ -14,6 +14,13 @@ Each is something one side does and the other does not, with the reason.
 - **Hotkey.** The backend stores a hotkey; Settings does not offer a choice yet. The app takes the first free shortcut of Ctrl + Alt + Space, then Win + Shift + A, then Win + Alt + A (⌃ ⌥ Space, ⌃ ⇧ A, ⌃ ⌥ A on the Mac), because other apps hold the first.
 - **Open at login and the menu-bar icon.** Desktop only, both on by default and switched in Settings › App. Open at login uses `SMAppService` on the Mac (macOS 13 and later, listed in System Settings › Login Items) and the current user's `Run` key on Windows, the same value the installer writes. It is given to the system once, on the first start of a release build; after that the system's own list counts. The icon sits in the Mac's menu bar or the Windows notification area, with Settings, Check for updates and Quit.
 - **Welcome screen.** The desktop app opens on a welcome screen while nothing is set up (Sign in with Papamo, Use my own server, or skip). The extension shows the same two choices in its Settings tab.
+- **Locking.** Both lock 10 minutes after they were last used, when the screen locks, after the computer slept, and at start (the app's launch, the browser's start); while locked they show and hand out no codes (`desktop/app/src/backend/lock.rs`, `extension/lock.js`). Both sign in with the Papamo username, password and, optionally, the recovery words, through `papamo.dev/api/pautofill/sign-in`, and unlock with the password through `/check`. Differences:
+  - Touch ID and Windows Hello are desktop only: an extension cannot ask the system. They are off until switched on in Settings › App, and the password still works.
+  - Without a Papamo account the app unlocks with the computer's own sign-in (Touch ID or the Mac password; Windows Hello). The extension has nothing to unlock with there, so a local-only or self-hosted extension does not lock; nor does the app on Windows without Windows Hello.
+  - The app keeps its login in the keychain. The extension keeps it in `storage.local` encrypted under a key from the password (PBKDF2-SHA-256, 600,000 rounds), so a browser restart needs only the password. If the password changed on papamo.dev before the extension was unlocked with it, it needs the recovery words once more.
+  - The app counts the picker and clicks or keys in Settings as use, the extension its popup and codes filled on pages.
+  - Windows treats a User Account Control prompt like a locked screen, which locks the app.
+- **Accounts that signed up with Google or Discord** have no Papamo password, so they cannot sign in to either until they set one. Setting a password on an existing account belongs to the identity service (`16competitive.papamo.dev`), which is not in these repositories. To do: a page on papamo.dev for it, then a link to it beside both sign-in forms.
 - **Linux.** Only the macOS and Windows platform modules exist. Typing, field lookup, backdrops and a tray for Linux are to do.
 
 ## Windows
@@ -34,7 +41,7 @@ Each is something one side does and the other does not, with the reason.
 
 ## Not deployed
 
-The desktop app's own sign-in needs server changes that are written but not deployed: pVault hosted (apply `schema.sql`), then the receiver, then the Papamo site, in that order.
+The desktop app's own sign-in needs server changes that are written but not deployed: pVault hosted (apply `schema.sql`), then the receiver, then the Papamo site, in that order. Signing in with a password in the app and the extension needs `app/api/pautofill/[action]/route.ts` in the Papamo site deployed.
 
 ## Developing
 

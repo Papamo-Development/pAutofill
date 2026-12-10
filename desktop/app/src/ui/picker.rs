@@ -502,6 +502,14 @@ pub fn toggle(cx: &mut App) {
         dismiss(cx);
         return;
     }
+    // Locked: the shortcut opens the lock screen instead, and nothing is shown.
+    if let Some(service) = cx.try_global::<crate::Service>() {
+        if service.0.locked() && std::env::var_os("PAUTOFILL_DEMO").is_none() {
+            super::settings::show(cx);
+            return;
+        }
+        service.0.touch();
+    }
     let size = size(px(340.), px(HEIGHT));
     // The app in front now, before the picker takes its place.
     let context = platform::frontmost_app().unwrap_or_default();

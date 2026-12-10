@@ -37,3 +37,4 @@
   #done:not([hidden]) .done-check path { stroke-dasharray:1; animation:draw-check .4s ease-out both; }
   @keyframes draw-check { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
 }
+.hint{font-size:12px;margin:-6px 0 14px}

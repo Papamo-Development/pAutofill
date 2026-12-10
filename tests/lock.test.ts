@@ -1,0 +1,136 @@
+import {afterEach, beforeEach, expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
+
+// extension/lock.js against in-memory storage and a stand-in for papamo.dev's password route,
+// where "right" is the password (and "new" once it has been changed).
+const extension = new URL("../extension/", import.meta.url);
+const source = readFileSync(new URL("lock.js", extension), "utf8");
+const hex = (c: string) => c.repeat(64);
+// The standard 12-word test phrase: all-zero entropy.
+const words = "abandon ".repeat(11) + "about";
+const realFetch = globalThis.fetch;
+let password = "right";
+let checks = 0;
+
+type Lock = {
+  isLocked(): Promise<boolean>; lockNow(): Promise<boolean>; touch(): Promise<void>;
+  unlock(p: string): Promise<void>; signIn(u: string, p: string, w?: string): Promise<{subject: string}>;
+  who(): Promise<{username: string; subject: string} | null>; forget(): Promise<void>;
+  recoveryKey(w: string): Promise<string | null>;
+};
+let lock: Lock;
+let areas: Record<string, Map<string, unknown>>;
+
+function area(name: string) {
+  return {
+    async get(keys: string | string[]) {
+      const list = typeof keys === "string" ? [keys] : keys;
+      return Object.fromEntries(list.filter(k => areas[name].has(k)).map(k => [k, structuredClone(areas[name].get(k))]));
+    },
+    async set(values: Record<string, unknown>) {
+      for (const [k, v] of Object.entries(values)) areas[name].set(k, structuredClone(v));
+    },
+    async remove(keys: string | string[]) {
+      for (const k of typeof keys === "string" ? [keys] : keys) areas[name].delete(k);
+    },
+  };
+}
+
+function papamo(url: string, body: Record<string, string>) {
+  const action = url.split("/").pop();
+  const json = (data: unknown, status = 200) => Response.json(data, {status});
+  if (body.username !== "ana" || body.password !== password) return json({error: "Wrong username or password."}, 401);
+  if (action === "check") {
+    checks++;
+    return body.subject === "42" ? json({ok: true}) : json({error: "That is a different Papamo account."}, 403);
+  }
+  return json({
+    version: 1, username: "ana", subject: "42", plus: false,
+    autofill: {server: "https://autofill.papamo.dev", token: hex("a"), expires: Date.now() + 3600000, plus: false, plus_expires: null},
+    sms: {server: "https://na.sms.papamo.dev/free/v1", token: hex("b"), expires: null},
+  });
+}
+
+beforeEach(() => {
+  password = "right";
+  checks = 0;
+  areas = {local: new Map(), session: new Map()};
+  const g = globalThis as Record<string, unknown>;
+  g.chrome = {
+    storage: {local: area("local"), session: area("session")},
+    runtime: {getURL: (path: string) => new URL(path, extension).href},
+  };
+  g.fetch = async (input: string, init?: RequestInit) =>
+    input.startsWith("https://www.papamo.dev/api/pautofill/") ? papamo(input, JSON.parse(String(init?.body))) : realFetch(input);
+  (0, eval)(source);
+  lock = g.pautofillLock as Lock;
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  delete (globalThis as Record<string, unknown>).chrome;
+});
+
+/** What a browser restart leaves: storage.local only. */
+const restart = () => { areas.session = new Map(); };
+
+test("recovery words become the archive key", async () => {
+  expect(await lock.recoveryKey(words)).toBe("0".repeat(32));
+  expect(await lock.recoveryKey("abandon ".repeat(12).trim())).toBeNull();
+});
+
+test("signing in keeps the login under the password, never the password itself", async () => {
+  const account = await lock.signIn(" ana ", "right", words);
+  expect(account.subject).toBe("42");
+  const session = areas.session;
+  expect((session.get("pair") as {key: string}).key).toBe("0".repeat(32));
+  expect(session.get("locked")).toBe(false);
+  const kept = areas.local.get("kept") as Record<string, string>;
+  expect(kept.username).toBe("ana");
+  expect(JSON.stringify([...areas.local.values()])).not.toContain("right");
+  expect(JSON.stringify(kept)).not.toContain(hex("a"));
+  await expect(lock.signIn("ana", "wrong", words)).rejects.toThrow("Wrong username or password.");
+  await expect(lock.signIn("ana", "right", "not twelve words")).rejects.toThrow("Check your 12 recovery words.");
+});
+
+test("after a browser restart the password alone brings the login back", async () => {
+  await lock.signIn("ana", "right", words);
+  restart();
+  expect(await lock.lockNow()).toBe(true);
+  expect(await lock.isLocked()).toBe(true);
+  expect(await lock.who()).toEqual({username: "ana", subject: "42"});
+  await expect(lock.unlock("wrong")).rejects.toThrow("Wrong username or password.");
+  expect(await lock.isLocked()).toBe(true);
+  await lock.unlock("right");
+  expect(checks).toBe(1);
+  expect(await lock.isLocked()).toBe(false);
+  expect((areas.session.get("pair") as {key: string}).key).toBe("0".repeat(32));
+  expect((areas.session.get("autofillAccount") as {token: string}).token).toBe(hex("a"));
+});
+
+test("a changed password unlocks a running browser, and only a new sign-in after a restart", async () => {
+  await lock.signIn("ana", "right", words);
+  await lock.lockNow();
+  password = "new";
+  // Still signed in: the login is kept again under the new password.
+  await lock.unlock("new");
+  restart();
+  await lock.lockNow();
+  await lock.unlock("new");
+  expect(await lock.isLocked()).toBe(false);
+
+  // Restarted before unlocking with the changed password: the kept login cannot be opened.
+  password = "newer";
+  restart();
+  await lock.lockNow();
+  await expect(lock.unlock("newer")).rejects.toThrow("Sign in again with your recovery words.");
+});
+
+test("without a Papamo account there is nothing that can unlock it, so it stays open", async () => {
+  expect(await lock.lockNow()).toBe(false);
+  expect(await lock.isLocked()).toBe(false);
+  await lock.signIn("ana", "right");
+  await lock.forget();
+  restart();
+  expect(await lock.lockNow()).toBe(false);
+});

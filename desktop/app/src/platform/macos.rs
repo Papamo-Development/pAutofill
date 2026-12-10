@@ -542,3 +542,106 @@ pub fn install_update(image: &std::path::Path, show: bool) -> Result<(), String>
         .map(drop)
         .map_err(|e| format!("could not start the installer: {e}"))
 }
+
+// The screen lock and the system's own check of who is at the computer, for pAutofill's lock.
+#[link(name = "LocalAuthentication", kind = "framework")]
+unsafe extern "C" {}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> core_foundation::dictionary::CFDictionaryRef;
+}
+
+/// Whether the screen is locked now.
+pub fn screen_locked() -> bool {
+    use core_foundation::{
+        base::{CFType, TCFType},
+        boolean::CFBoolean,
+        dictionary::CFDictionary,
+        string::CFString,
+    };
+    // SAFETY: returns a new dictionary we own, or null outside a graphical session.
+    let raw = unsafe { CGSessionCopyCurrentDictionary() };
+    if raw.is_null() {
+        return false;
+    }
+    // SAFETY: `raw` is a non-null CFDictionary from a Copy function.
+    let session: CFDictionary<CFString, CFType> =
+        unsafe { CFDictionary::wrap_under_create_rule(raw) };
+    session
+        .find(CFString::from_static_string("CGSSessionScreenIsLocked"))
+        .and_then(|value| value.downcast::<CFBoolean>())
+        .is_some_and(bool::from)
+}
+
+/// `LAPolicyDeviceOwnerAuthenticationWithBiometrics` and `LAPolicyDeviceOwnerAuthentication`.
+const BIOMETRICS: isize = 1;
+const OWNER: isize = 2;
+
+fn auth_context() -> Option<objc2::rc::Retained<objc2::runtime::AnyObject>> {
+    use objc2::{msg_send, runtime::AnyClass};
+    let class = AnyClass::get(c"LAContext")?;
+    // SAFETY: `new` returns a fresh LAContext.
+    unsafe { msg_send![class, new] }
+}
+
+/// What the quicker unlock is called here, when this Mac can use it: "Touch ID".
+pub fn quick_unlock() -> Option<&'static str> {
+    use objc2::{msg_send, runtime::AnyObject};
+    let context = auth_context()?;
+    // SAFETY: `canEvaluatePolicy:error:` takes an NSInteger and an optional NSError**.
+    let can: bool = unsafe {
+        msg_send![&*context, canEvaluatePolicy: BIOMETRICS, error: std::ptr::null_mut::<*mut AnyObject>()]
+    };
+    can.then_some("Touch ID")
+}
+
+/// Asks the system who is at the computer: Touch ID only when `quick`, otherwise Touch ID or
+/// the Mac's own password. Answers true once confirmed.
+pub fn confirm_owner(reason: &str, quick: bool) -> futures_channel::oneshot::Receiver<bool> {
+    use block2::RcBlock;
+    use objc2::{
+        msg_send,
+        runtime::{AnyObject, Bool},
+    };
+    use objc2_foundation::NSString;
+    let (tx, rx) = futures_channel::oneshot::channel();
+    let Some(context) = auth_context() else {
+        let _ = tx.send(false);
+        return rx;
+    };
+    let tx = std::sync::Mutex::new(Some(tx));
+    // The context goes in the reply so it lives until the system answers.
+    let held = context.clone();
+    let reply = RcBlock::new(move |done: Bool, _error: *mut AnyObject| {
+        let _ = &held;
+        if let Some(tx) = tx.lock().ok().and_then(|mut tx| tx.take()) {
+            let _ = tx.send(done.as_bool());
+        }
+    });
+    let reason = NSString::from_str(reason);
+    let policy = if quick { BIOMETRICS } else { OWNER };
+    // SAFETY: `evaluatePolicy:localizedReason:reply:` takes an NSInteger, an NSString and a
+    // block `void (^)(BOOL, NSError *)`, which it calls once on some queue.
+    unsafe {
+        let _: () = msg_send![
+            &*context,
+            evaluatePolicy: policy,
+            localizedReason: &*reason,
+            reply: &*reply
+        ];
+    }
+    rx
+}
+
+/// Whether macOS can confirm who is at the computer: Touch ID or the Mac's password, which
+/// every Mac account has.
+pub fn can_confirm_owner() -> bool {
+    use objc2::{msg_send, runtime::AnyObject};
+    auth_context().is_some_and(|context| {
+        // SAFETY: as in `quick_unlock`.
+        unsafe {
+            msg_send![&*context, canEvaluatePolicy: OWNER, error: std::ptr::null_mut::<*mut AnyObject>()]
+        }
+    })
+}

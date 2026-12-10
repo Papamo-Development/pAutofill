@@ -1,6 +1,10 @@
 const api = globalThis.browser ?? chrome;
 const el = id => document.getElementById(id);
 const setStatus = message => { el("status").textContent = message; };
+// Email codes show here, so not while pAutofill is locked.
+pautofillLock.isLocked().then(locked => {
+  if (locked) location.replace("lock.html?next=" + encodeURIComponent("email.html" + location.search));
+});
 
 const historyOwner="receiver:"+crypto.randomUUID();
 let finishSetup;

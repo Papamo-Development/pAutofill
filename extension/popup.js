@@ -1,3 +1,8 @@
+// Locked: show the lock screen instead. The toolbar normally opens it directly; this covers the
+// moment between locking and the toolbar switching over. Using the popup keeps it unlocked.
+pautofillLock.isLocked().then(locked=>{if(locked)location.replace("lock.html");else void pautofillLock.touch();});
+document.addEventListener("pointerdown",()=>void pautofillLock.touch(),{capture:true});
+document.addEventListener("keydown",()=>void pautofillLock.touch(),{capture:true});
 const api=globalThis.browser??chrome;
 const el=id=>document.getElementById(id);
 const local="http://127.0.0.1:47832";
@@ -78,20 +83,7 @@ async function detect(){
   const {localAsk}=await api.storage.session.get("localAsk");
   status(localAsk?.state==="waiting"?"Waiting for you to click Allow in pVault…":"");
 }
-async function customKey(input) {
-  const value=input.trim();
-  if(value.length===32 && !/\s/.test(value))return value;
-  const words=value.toLowerCase().split(/\s+/);
-  if(words.length!==12)return null;
-  const list=await (await fetch(api.runtime.getURL("english.json"))).json();
-  const indexes=words.map(word=>list.indexOf(word));
-  if(indexes.includes(-1))return null;
-  const bits=indexes.map(i=>i.toString(2).padStart(11,"0")).join("");
-  const entropy=Uint8Array.from(bits.slice(0,128).match(/.{8}/g),b=>parseInt(b,2));
-  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",entropy));
-  if(parseInt(bits.slice(128),2)!==(digest[0]>>4))return null;
-  return Array.from(entropy,b=>b.toString(16).padStart(2,"0")).join("");
-}
+const customKey=input=>pautofillLock.recoveryKey(input);
 el("connect").onclick=async()=>{
   try{
     const u=new URL(el("server").value);
@@ -371,6 +363,7 @@ el("copy-alias").onclick=async()=>{
 loadingButton("copy-alias");
 el("account-logout").onclick=async()=>{
   await api.storage.session.remove(["autofillAccount","pair","signin","recentCodes"]);
+  await pautofillLock.forget();
   popupAccount=null;show(null);selectPane("settings");status("Logged out.");
 };
 function siteEditor(values) {

@@ -9,6 +9,8 @@
 //! Nothing here logs. Codes, secrets, tokens, senders and message bodies stay out of `Debug`.
 
 mod bridge;
+mod lock;
+pub use lock::UnlockWith;
 mod login;
 mod picker;
 mod recovery;
@@ -192,6 +194,8 @@ pub struct RequestInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Errors {
     pub sign_in: Option<String>,
+    /// Why the last unlock failed.
+    pub unlock: Option<String>,
     pub sms: Option<String>,
     pub email: Option<String>,
     pub vault: Option<String>,
@@ -216,6 +220,10 @@ pub struct Counts {
 
 /// What the UI shows, read at one moment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches and flags, not the states of one thing"
+)]
 pub struct Snapshot {
     pub account: Option<AccountInfo>,
     pub sms: SmsState,
@@ -231,10 +239,22 @@ pub struct Snapshot {
     pub bridge_port: Option<u16>,
     pub counts: Counts,
     pub errors: Errors,
+    /// True while pAutofill is locked. Settings then shows only the lock screen.
+    pub locked: bool,
+    /// True while a password is being checked.
+    pub unlocking: bool,
+    /// What unlocks it.
+    pub unlock_with: lock::UnlockWith,
+    /// Whether there is anything to lock, and something that can unlock it.
+    pub can_lock: bool,
 }
 
 /// Settings the UI wires to the system.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches and flags, not the states of one thing"
+)]
 pub struct Settings {
     /// The picker hotkey, such as `ctrl+alt+space`.
     pub hotkey: String,
@@ -249,6 +269,10 @@ pub struct Settings {
     /// Whether pAutofill's icon shows in the menu bar (the notification area on Windows).
     #[serde(default = "yes")]
     pub menu_bar: bool,
+    /// Whether Touch ID or Windows Hello can unlock pAutofill instead of the Papamo password.
+    /// Off unless turned on.
+    #[serde(default)]
+    pub quick_unlock: bool,
 }
 
 const fn yes() -> bool {
@@ -265,6 +289,7 @@ impl Default for Settings {
             open_at_login: true,
             login_applied: false,
             menu_bar: true,
+            quick_unlock: false,
         }
     }
 }
@@ -281,6 +306,14 @@ pub(crate) struct Config {
     pub vault_interval: Duration,
     /// Whether to run the SMS, email and vault network loops.
     pub sources: bool,
+    /// Where the app signs in with a password and checks it to unlock.
+    pub password_api: String,
+    /// How long pAutofill stays unlocked without use.
+    pub idle_lock: Duration,
+    /// Whether the screen is locked now.
+    pub screen_locked: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Whether the system can confirm who is at the computer, asked once at start.
+    pub can_confirm_owner: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Default for Config {
@@ -292,6 +325,10 @@ impl Default for Config {
             ask_lifetime: ASK_LIFETIME,
             vault_interval: VAULT_INTERVAL,
             sources: true,
+            password_api: login::PASSWORD_API.to_owned(),
+            idle_lock: lock::IDLE,
+            screen_locked: Arc::new(crate::platform::screen_locked),
+            can_confirm_owner: Arc::new(crate::platform::can_confirm_owner),
         }
     }
 }
@@ -465,6 +502,9 @@ impl Shared {
         s.usage = parse(file(state::FILE_USAGE));
         s.settings = parse(file(state::FILE_SETTINGS));
         s.reparse();
+        s.can_confirm_owner = (self.config.can_confirm_owner)();
+        // Starts locked whenever there is something to protect.
+        lock::lock(&mut s);
     }
 
     fn save(&self, items: &[Item]) {
@@ -704,6 +744,7 @@ impl Backend {
             let _entered = runtime.enter();
             bridge::start(&shared);
             sources::start(&shared);
+            lock::start(&shared);
         }
         Self {
             shared,
@@ -799,13 +840,143 @@ impl Backend {
                 requests,
                 bridge_port: s.bridge_port,
                 errors: s.errors.clone(),
+                locked: s.locked,
+                unlocking: s.unlocking,
+                unlock_with: lock::unlock_with(s),
+                can_lock: lock::worth_locking(s),
             }
         })
     }
 
     /// The picker's rows for `context` (an app identifier, or a page origin) at `now_ms`.
+    /// Nothing while locked.
     pub fn codes(&self, context: &str, now_ms: i64) -> PickerData {
-        self.shared.with(|s| picker::build(s, context, now_ms))
+        self.shared.with(|s| {
+            if s.locked {
+                PickerData::default()
+            } else {
+                picker::build(s, context, now_ms)
+            }
+        })
+    }
+
+    /// Whether pAutofill is locked.
+    pub fn locked(&self) -> bool {
+        self.shared.with(|s| s.locked)
+    }
+
+    /// Notes that pAutofill was used, which keeps it unlocked for another 10 minutes.
+    pub fn touch(&self) {
+        self.shared.with(|s| {
+            if !s.locked {
+                s.last_used = Some(std::time::Instant::now());
+            }
+        });
+    }
+
+    /// Locks now, if there is anything to lock.
+    pub fn lock_now(&self) {
+        if self.shared.with(lock::lock) {
+            self.shared.changed();
+        }
+    }
+
+    /// Unlocks after the system confirmed it is the computer's owner (Touch ID, Windows Hello or
+    /// the computer's password). The caller has checked that.
+    pub fn unlock_by_system(&self) {
+        self.shared.with(lock::unlock);
+        self.shared.changed();
+    }
+
+    /// Unlocks with the Papamo password: papamo.dev checks it belongs to the signed-in account.
+    /// Progress shows in [`Snapshot::unlocking`], a refusal in [`Errors::unlock`].
+    pub fn unlock_with_password(&self, password: &str) {
+        let Some((username, subject)) = self.shared.with(|s| {
+            let found = s
+                .login
+                .account
+                .as_ref()
+                .map(|a| a.username.clone())
+                .zip(s.login.subject().map(str::to_owned));
+            if found.is_some() {
+                s.unlocking = true;
+                s.errors.unlock = None;
+            }
+            found
+        }) else {
+            return;
+        };
+        self.shared.changed();
+        let password = zeroize::Zeroizing::new(password.to_owned());
+        let shared = self.shared.clone();
+        self.shared.handle.spawn(async move {
+            let checked = login::check_password(
+                &shared.client,
+                &shared.config.password_api,
+                &username,
+                &password,
+                &subject,
+            )
+            .await;
+            shared.with(|s| match checked {
+                Ok(()) => lock::unlock(s),
+                Err(why) => {
+                    s.unlocking = false;
+                    s.errors.unlock = Some(why);
+                }
+            });
+            shared.changed();
+        });
+    }
+
+    /// Signs in with a Papamo username and password, then unlocks the archive with the
+    /// recovery words when given. The words are checked before anything is sent. Progress shows
+    /// in [`Snapshot::signing_in`], a refusal in [`Errors::sign_in`].
+    pub fn sign_in_with_password(
+        &self,
+        username: &str,
+        password: &str,
+        words: Option<&str>,
+    ) -> Result<(), String> {
+        let username = username.trim().to_owned();
+        if username.is_empty() || password.is_empty() {
+            return Err("Enter your username and password.".to_owned());
+        }
+        let key = words
+            .map(|w| recovery::key_from_words(w.trim()))
+            .transpose()?
+            .map(zeroize::Zeroizing::new);
+        let password = zeroize::Zeroizing::new(password.to_owned());
+        self.shared.with(|s| {
+            s.signing_in = true;
+            s.errors.sign_in = None;
+        });
+        self.shared.changed();
+        let backend = self.clone();
+        self.shared.handle.spawn(async move {
+            let shared = &backend.shared;
+            let signed = login::sign_in_with_password(
+                &shared.client,
+                &shared.config.password_api,
+                &username,
+                &password,
+                now_ms(),
+            )
+            .await;
+            match signed {
+                Ok(grant) => {
+                    apply_grant(shared, &grant);
+                    if let Some(key) = &key {
+                        let _ = backend.unlock_with_key(key.as_str());
+                    }
+                    shared.with(lock::unlock);
+                }
+                Err(why) => shared.with(|s| s.errors.sign_in = Some(why)),
+            }
+            shared.with(|s| s.signing_in = false);
+            shared.changed();
+        });
+        Ok(())
     }
 
     /// Notes that authenticator `entry_id` was used in `context`, so it comes first there.
@@ -1127,6 +1298,12 @@ impl Backend {
         self.shared.save(&[Item::Settings]);
         self.shared.changed();
     }
+
+    pub fn set_quick_unlock(&self, on: bool) {
+        self.shared.with(|s| s.settings.quick_unlock = on);
+        self.shared.save(&[Item::Settings]);
+        self.shared.changed();
+    }
 }
 
 /// Takes in a fresh sign-in. A pairing for the same account and server keeps its archive key
@@ -1197,6 +1374,9 @@ pub(crate) mod testing {
             bridge_port: 0,
             sources: false,
             open_url: Arc::new(|_| true),
+            screen_locked: Arc::new(|| false),
+            can_confirm_owner: Arc::new(|| false),
+            idle_lock: Duration::from_secs(3600),
             ..Config::default()
         };
         configure(&mut config);
@@ -1261,6 +1441,7 @@ mod tests {
         app.set_hotkey("cmd+shift+k");
         app.set_open_at_login(false);
         app.set_menu_bar(false);
+        app.set_quick_unlock(true);
         app.set_login_applied();
         app.shared()
             .test_change_login(|s| s.login.account = Some(account("42", false)));
@@ -1271,10 +1452,25 @@ mod tests {
             Config {
                 bridge_port: 0,
                 sources: false,
+                screen_locked: Arc::new(|| false),
+                can_confirm_owner: Arc::new(|| false),
                 ..Config::default()
             },
         );
         let snapshot = again.snapshot();
+        // A restart with an account starts locked: no codes until it is unlocked.
+        assert!(snapshot.locked);
+        assert_eq!(
+            snapshot.unlock_with,
+            lock::UnlockWith::Password {
+                username: "ana".into()
+            }
+        );
+        assert_eq!(
+            again.codes("net.example.app", now_ms()),
+            PickerData::default()
+        );
+        again.unlock_by_system();
         assert_eq!(snapshot.authenticators.len(), 1);
         let entry = &snapshot.authenticators[0];
         assert_eq!(
@@ -1290,6 +1486,7 @@ mod tests {
                 open_at_login: false,
                 login_applied: true,
                 menu_bar: false,
+                quick_unlock: true,
             }
         );
         assert_eq!(again.codes("net.example.app", now_ms()).recent.len(), 1);

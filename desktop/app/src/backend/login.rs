@@ -32,6 +32,9 @@ use zeroize::Zeroizing;
 
 /// The papamo.dev login page.
 pub const LOGIN_PAGE: &str = "https://www.papamo.dev/login";
+/// Where the app signs in with a Papamo username and password, and checks the password to
+/// unlock (`papamo/app/api/pautofill/[action]/route.ts`).
+pub const PASSWORD_API: &str = "https://www.papamo.dev/api/pautofill";
 /// How long the app waits for the browser to come back.
 pub const WAIT: Duration = Duration::from_secs(300);
 /// The path the login page returns to.
@@ -346,6 +349,73 @@ pub fn open_envelope(
             .map_err(|_| LoginError::Envelope)?,
     );
     serde_json::from_slice(&clear).map_err(|_| LoginError::Grant)
+}
+
+/// What the password routes answer when they refuse: `{ "error": "…" }`.
+#[derive(Deserialize)]
+struct Refusal {
+    error: String,
+}
+
+/// Sends a username and password to `{api}/{action}` and returns its JSON. The password goes
+/// only to papamo.dev, over HTTPS, and is never kept.
+async fn password_call(
+    client: &reqwest::Client,
+    api: &str,
+    action: &str,
+    body: &serde_json::Value,
+) -> Result<Vec<u8>, String> {
+    // Held as text that is wiped when dropped, since it carries the password.
+    let body = Zeroizing::new(body.to_string());
+    let response = client
+        .post(format!("{api}/{action}"))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.as_bytes().to_vec())
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|_| "Could not reach Papamo. Check your connection.".to_owned())?;
+    let ok = response.status().is_success();
+    let body = response
+        .bytes()
+        .await
+        .map_err(|_| "Could not reach Papamo. Check your connection.".to_owned())?;
+    if ok {
+        return Ok(body.to_vec());
+    }
+    Err(serde_json::from_slice::<Refusal>(&body)
+        .map(|r| r.error)
+        .ok()
+        .filter(|e| !e.is_empty() && e.len() < 300 && !e.chars().any(char::is_control))
+        .unwrap_or_else(|| "Sign-in failed. Try again.".to_owned()))
+}
+
+/// Signs in with a Papamo username and password and returns the checked sign-in.
+pub async fn sign_in_with_password(
+    client: &reqwest::Client,
+    api: &str,
+    username: &str,
+    password: &str,
+    now_ms: i64,
+) -> Result<Grant, String> {
+    let body = serde_json::json!({ "username": username, "password": password });
+    let reply = password_call(client, api, "sign-in", &body).await?;
+    let grant: Grant = serde_json::from_slice(&reply).map_err(|_| LoginError::Grant.to_string())?;
+    grant.validate(now_ms).map_err(|e| e.to_string())?;
+    Ok(grant)
+}
+
+/// Checks that the password belongs to the signed-in account, to unlock pAutofill.
+pub async fn check_password(
+    client: &reqwest::Client,
+    api: &str,
+    username: &str,
+    password: &str,
+    subject: &str,
+) -> Result<(), String> {
+    let body =
+        serde_json::json!({ "username": username, "password": password, "subject": subject });
+    password_call(client, api, "check", &body).await.map(drop)
 }
 
 /// `DELETE {autofill}/v1/account/session` and `DELETE {sms}/auth/session`, both Bearer. Each

@@ -172,16 +172,21 @@ impl Authed {
         let caller = Caller::check(parts, bridge)?;
         let token = bearer(&parts.headers).ok_or(StatusCode::UNAUTHORIZED)?;
         let digest = digest(token);
-        bridge
-            .shared
-            .with(|s| {
-                s.browsers
-                    .iter()
-                    .find(|b| b.digest == digest && b.origin == caller.origin)
-                    .map(|b| b.id.clone())
-            })
-            .map(|browser| Self { browser })
-            .ok_or(StatusCode::UNAUTHORIZED)
+        let (browser, locked) = bridge.shared.with(|s| {
+            let browser = s
+                .browsers
+                .iter()
+                .find(|b| b.digest == digest && b.origin == caller.origin)
+                .map(|b| b.id.clone());
+            (browser, s.locked)
+        });
+        let browser = browser.ok_or(StatusCode::UNAUTHORIZED)?;
+        // A known browser, but nothing is handed out while pAutofill is locked. The extension
+        // keeps its token and tries again later.
+        if locked {
+            return Err(StatusCode::LOCKED);
+        }
+        Ok(Self { browser })
     }
 }
 
@@ -682,6 +687,30 @@ mod tests {
         let id = h.app.snapshot().browsers[0].id.clone();
         assert!(h.app.disconnect_browser(&id));
         assert_eq!(get(&token).await.unwrap().status(), 401);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_handed_out_while_locked() {
+        let h = Harness::with(|c| c.can_confirm_owner = std::sync::Arc::new(|| true));
+        let token = h.connected().await;
+        let status = |path: &'static str| {
+            let (h, token) = (&h, token.clone());
+            async move {
+                h.authed(reqwest::Method::GET, path, &token)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        h.app.add_entry("JBSWY3DPEHPK3PXP", Some("Bank")).unwrap();
+        assert_eq!(status("/v1/session").await, 200);
+        h.app.lock_now();
+        assert!(h.app.locked());
+        assert_eq!(status("/v1/session").await, 423);
+        assert_eq!(status("/v1/events").await, 423);
+        h.app.unlock_by_system();
+        assert_eq!(status("/v1/session").await, 200);
     }
 
     #[tokio::test]

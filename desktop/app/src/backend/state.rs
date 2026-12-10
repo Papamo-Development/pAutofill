@@ -195,6 +195,10 @@ impl fmt::Debug for HeldCode {
 
 /// Everything the backend holds, behind one lock that is never held across an await.
 #[derive(Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches and flags, not the states of one thing"
+)]
 pub struct State {
     pub login: Login,
     pub rows: Vec<Row>,
@@ -218,6 +222,14 @@ pub struct State {
     pub signing_in: bool,
     pub bridge_port: Option<u16>,
     pub errors: Errors,
+    /// True while pAutofill is locked (`lock.rs`).
+    pub locked: bool,
+    /// True while a password is being checked to unlock.
+    pub unlocking: bool,
+    /// Whether the system can confirm who is at the computer (`Config::can_confirm_owner`).
+    pub can_confirm_owner: bool,
+    /// When pAutofill was last used: the picker opened, Settings used or a code chosen.
+    pub last_used: Option<Instant>,
 }
 
 impl State {

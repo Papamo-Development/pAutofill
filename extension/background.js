@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("match.js","totp.js","vault.js","recent.js","usage.js","bridge.js");
+if (typeof importScripts === "function") importScripts("match.js","totp.js","vault.js","recent.js","usage.js","bridge.js","lock.js");
 const api = globalThis.browser ?? chrome;
 // 0.3 and earlier added a script per site you enabled; every site now gets one from the
 // manifest, so drop the old ones.
@@ -40,6 +40,9 @@ async function smsSuggestion(sender) {
 }
 async function suggest(sender, offer) {
   if (sender.frameId !== 0 || !sender.tab?.active || !sender.url?.startsWith("https://")) return null;
+  // Nothing is offered while pAutofill is locked; filling a code counts as using it.
+  if (await pautofillLock.isLocked()) return null;
+  if (offer) await pautofillLock.touch();
   const origin = new URL(sender.url).origin;
   const {blockedSites=[]} = await api.storage.local.get("blockedSites");
   if (blockedSites.includes(origin)) return null;
@@ -256,7 +259,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(msg?.type!=="ui:open-tab")return false;
   const source=sender.url?.split(/[?#]/)[0];
-  if(sender.id!==api.runtime.id || !["popup.html","setup.html","email.html"].some(p=>api.runtime.getURL(p)===source))return false;
+  if(sender.id!==api.runtime.id || !["popup.html","setup.html","email.html","lock.html"].some(p=>api.runtime.getURL(p)===source))return false;
   (async()=>{
     const setup=api.runtime.getURL("setup.html");
     if(msg.url!==setup && new URL(msg.url).protocol!=="https:")return false;
@@ -288,3 +291,34 @@ api.runtime.onMessage.addListener((msg,sender,reply)=>{
   return true;
 });
 bridge.install();
+
+// Locking (lock.js): at browser start, 10 minutes after the last use, after the computer slept and
+// when the screen locks. While locked the toolbar opens the lock screen.
+const lockAlarm="pautofill-lock";
+async function showLock(){
+  const locked=await pautofillLock.isLocked();
+  await api.action.setPopup({popup:locked?"lock.html":"popup.html"}).catch(()=>{});
+}
+async function checkLock(){
+  const now=Date.now();
+  const {lastUsed,lastTick}=await api.storage.session.get(["lastUsed","lastTick"]);
+  await api.storage.session.set({lastTick:now, ...(lastUsed ? {} : {lastUsed:now})});
+  // The alarm fires every minute; a longer gap means the computer slept.
+  const slept=lastTick && now-lastTick>180000, idle=lastUsed && now-lastUsed>=pautofillLock.IDLE;
+  if(slept || idle)await pautofillLock.lockNow();
+}
+(async()=>{
+  // Once per browser session: storage.session starts empty when the browser starts.
+  const {lockStarted}=await api.storage.session.get("lockStarted");
+  if(!lockStarted){
+    await api.storage.session.set({lockStarted:true});
+    await pautofillLock.lockNow();
+  }
+  if(!await api.alarms.get(lockAlarm))api.alarms.create(lockAlarm,{periodInMinutes:1});
+  await showLock();
+})().catch(()=>{});
+api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===lockAlarm)void checkLock().catch(()=>{});});
+api.idle?.onStateChanged.addListener(state=>{if(state==="locked")void pautofillLock.lockNow().catch(()=>{});});
+api.storage.onChanged.addListener((changes,area)=>{
+  if(area==="session" && changes.locked)void showLock();
+});

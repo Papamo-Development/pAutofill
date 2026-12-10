@@ -601,3 +601,72 @@ pub fn install_update(installer: &std::path::Path, show: bool) -> Result<(), Str
         .map(drop)
         .map_err(|e| format!("could not start the installer: {e}"))
 }
+
+/// Whether the screen is locked now: the lock screen holds the input desktop, so it cannot be
+/// opened. A User Account Control prompt does the same for a moment.
+pub fn screen_locked() -> bool {
+    use windows::Win32::System::StationsAndDesktops::{
+        CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, OpenInputDesktop,
+    };
+    // SAFETY: opens the input desktop and closes the handle straight away.
+    match unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP) } {
+        Ok(desktop) => {
+            // SAFETY: `desktop` was just opened.
+            let _ = unsafe { CloseDesktop(desktop) };
+            false
+        }
+        Err(_) => true,
+    }
+}
+
+/// Whether Windows Hello is set up (a PIN, face or fingerprint). Asked once.
+fn hello() -> bool {
+    use windows::Security::Credentials::UI::{
+        UserConsentVerifier, UserConsentVerifierAvailability,
+    };
+    static HELLO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HELLO.get_or_init(|| {
+        UserConsentVerifier::CheckAvailabilityAsync()
+            .and_then(|asked| asked.join())
+            .is_ok_and(|answer| answer == UserConsentVerifierAvailability::Available)
+    })
+}
+
+/// What the quicker unlock is called here, when this computer can use it.
+pub fn quick_unlock() -> Option<&'static str> {
+    hello().then_some("Windows Hello")
+}
+
+/// Whether Windows can confirm who is at the computer, to unlock a setup with no Papamo account.
+pub fn can_confirm_owner() -> bool {
+    hello()
+}
+
+/// Asks Windows Hello who is at the computer. `quick` makes no difference here: Hello takes the
+/// PIN as well as a face or fingerprint. Answers true once confirmed.
+pub fn confirm_owner(reason: &str, _quick: bool) -> futures_channel::oneshot::Receiver<bool> {
+    use windows::{
+        Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier},
+        Win32::{
+            System::WinRT::IUserConsentVerifierInterop,
+            UI::WindowsAndMessaging::GetForegroundWindow,
+        },
+        core::HSTRING,
+    };
+    use windows_future::IAsyncOperation;
+    let (tx, rx) = futures_channel::oneshot::channel();
+    let reason = HSTRING::from(reason);
+    std::thread::spawn(move || {
+        let asked = || -> windows::core::Result<bool> {
+            let interop =
+                windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
+            // SAFETY: shows the Hello prompt over the window in front, which is pAutofill's.
+            let asking: IAsyncOperation<UserConsentVerificationResult> = unsafe {
+                interop.RequestVerificationForWindowAsync(GetForegroundWindow(), &reason)
+            }?;
+            Ok(asking.join()? == UserConsentVerificationResult::Verified)
+        };
+        let _ = tx.send(asked().unwrap_or(false));
+    });
+    rx
+}

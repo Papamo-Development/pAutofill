@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>pAutofill is locked</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="icon" href="icon.png">
+  <style>
+    body { height:auto; min-height:300px; }
+    .locked { padding:20px; display:grid; gap:10px; }
+    .locked h2 { font-size:22px; letter-spacing:-.04em; }
+    .locked p { color:var(--muted); font-size:13px; }
+    .locked label { margin:4px 0 0; }
+    #unlock-error { color:#b3261e; font-size:12px; }
+    @media (prefers-color-scheme: dark) { #unlock-error { color:#ffb4ab; } }
+    .locked a, .locked button.quiet { font-size:12px; color:var(--muted); text-align:left; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><span class="brand"><img src="icon.png" width="26" height="26" alt="">pAutofill</span></h1>
+  </header>
+  <form class="locked" id="unlock-form">
+    <h2>pAutofill is locked</h2>
+    <p id="unlock-who">Enter your Papamo password to see your codes.</p>
+    <label>Papamo password<input id="unlock-password" type="password" autocomplete="current-password" required autofocus></label>
+    <p id="unlock-error" role="alert"></p>
+    <button class="primary" id="unlock">Unlock <span aria-hidden="true">→</span></button>
+    <button type="button" class="quiet" id="sign-in-again">Sign in again with your recovery words</button>
+  </form>
+  <script src="lock.js"></script><script src="lock-page.js"></script>
+</body>
+</html>

@@ -131,6 +131,10 @@ impl Global for Open {}
 struct View(WeakEntity<Settings>);
 impl Global for View {}
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches and flags, not the states of one thing"
+)]
 pub struct Settings {
     tab: Tab,
     search: Entity<InputState>,
@@ -142,6 +146,13 @@ pub struct Settings {
     removing: bool,
     rename: Entity<InputState>,
     words: Entity<InputState>,
+    /// The Papamo sign-in form.
+    username: Entity<InputState>,
+    password: Entity<InputState>,
+    /// The password on the lock screen.
+    unlock_password: Entity<InputState>,
+    /// Whether Touch ID or Windows Hello was offered for this lock, so it is asked only once.
+    asked_system: bool,
     secret: Entity<InputState>,
     title: Entity<InputState>,
     server: Entity<InputState>,
@@ -239,6 +250,10 @@ pub fn show(cx: &mut App) {
                 let search = field("Search codes", false, cx);
                 cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify())
                     .detach();
+                let username = field("Username", false, cx);
+                let password = field("Password", true, cx);
+                let unlock_password = field("Papamo password", true, cx);
+
                 let tick = cx.spawn(async move |this, cx| {
                     loop {
                         cx.background_executor()
@@ -254,7 +269,7 @@ pub fn show(cx: &mut App) {
                         }
                     }
                 });
-                Settings {
+                let settings = Settings {
                     tab,
                     search,
                     adding: false,
@@ -262,6 +277,10 @@ pub fn show(cx: &mut App) {
                     removing: false,
                     rename: field("Title", false, cx),
                     words: field("Your 12 recovery words", true, cx),
+                    username,
+                    password,
+                    unlock_password,
+                    asked_system: false,
                     secret: field("", true, cx),
                     title: field("e.g. Work account", false, cx),
                     server: field("https://sms.example.com/v1", false, cx),
@@ -283,7 +302,29 @@ pub fn show(cx: &mut App) {
                     login_problem: None,
                     said: HashMap::new(),
                     _tick: tick,
-                }
+                };
+                // Enter in a password field does what its button does.
+                cx.subscribe_in(
+                    &settings.password,
+                    window,
+                    |this, _, event: &InputEvent, window, cx| {
+                        if matches!(event, InputEvent::PressEnter { .. }) {
+                            this.sign_in(window, cx);
+                        }
+                    },
+                )
+                .detach();
+                cx.subscribe_in(
+                    &settings.unlock_password,
+                    window,
+                    |this, _, event: &InputEvent, window, cx| {
+                        if matches!(event, InputEvent::PressEnter { .. }) {
+                            this.unlock_app(window, cx);
+                        }
+                    },
+                )
+                .detach();
+                settings
             });
             cx.set_global(View(view.downgrade()));
             // `PAUTOFILL_IMPORT` with the demo lists a file's accounts, for screenshots.
@@ -870,6 +911,180 @@ impl Settings {
         .detach();
     }
 
+    /// Signs in with the Papamo username and password, and the recovery words if typed.
+    fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(backend) = service(cx) else { return };
+        let read = |field: &Entity<InputState>| field.read(cx).value();
+        let (username, password, words) = (
+            read(&self.username),
+            read(&self.password),
+            read(&self.words),
+        );
+        let words = words.trim();
+        match backend.sign_in_with_password(
+            &username,
+            &password,
+            (!words.is_empty()).then_some(words),
+        ) {
+            Ok(()) => {
+                for field in [&self.password, &self.words] {
+                    field.update(cx, |field, cx| field.set_value("", window, cx));
+                }
+                self.said.remove("account");
+                cx.notify();
+            }
+            Err(why) => self.say("account", why, cx),
+        }
+    }
+
+    /// Unlocks with the Papamo password typed on the lock screen.
+    fn unlock_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(backend) = service(cx) else { return };
+        let password = self.unlock_password.read(cx).value();
+        if password.is_empty() {
+            return;
+        }
+        backend.unlock_with_password(&password);
+        self.unlock_password
+            .update(cx, |field, cx| field.set_value("", window, cx));
+    }
+
+    /// Asks the system who is at the computer and unlocks once it is confirmed: Touch ID or
+    /// Windows Hello only when `quick`, otherwise the computer's own password as well.
+    fn confirm_owner(quick: bool, cx: &mut Context<Self>) {
+        let reason = if cfg!(target_os = "macos") {
+            "show your codes"
+        } else {
+            "Unlock pAutofill"
+        };
+        let answer = platform::confirm_owner(reason, quick);
+        cx.spawn(async move |this, cx| {
+            let confirmed = answer.await.unwrap_or(false);
+            let _ = this.update(cx, |this, cx| {
+                if confirmed && let Some(backend) = service(cx) {
+                    backend.unlock_by_system();
+                    this.said.remove("lock");
+                } else if !quick {
+                    this.say("lock", "Not unlocked. Try again.", cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// What shows while pAutofill is locked: the Papamo password, or the system's own check.
+    fn lock_page(
+        &mut self,
+        state: &crate::backend::Snapshot,
+        quick: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use crate::backend::UnlockWith;
+        let look = look(cx);
+        let quick_name = platform::quick_unlock();
+        let system = matches!(state.unlock_with, UnlockWith::System);
+        // Offer Touch ID or Windows Hello once as the window comes forward, never out of the
+        // blue while it sits behind other windows.
+        let offer = if system {
+            true
+        } else {
+            quick && quick_name.is_some()
+        };
+        if offer && !self.asked_system && window.is_window_active() && !state.unlocking {
+            self.asked_system = true;
+            Self::confirm_owner(!system, cx);
+        }
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .px(px(24.))
+            .pt(px(48.))
+            .pb(px(24.))
+            .child(
+                div()
+                    .size(px(48.))
+                    .rounded(px(12.))
+                    .bg(look.surface)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        svg()
+                            .path("icons/lock.svg")
+                            .size(px(24.))
+                            .text_color(look.ink),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(22.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("pAutofill is locked"),
+            );
+        match &state.unlock_with {
+            UnlockWith::Password { username } => {
+                page = page
+                    .child(note(
+                        format!("Enter the Papamo password for {username} to see your codes."),
+                        look,
+                    ))
+                    .child(Input::new(&self.unlock_password))
+                    .child(
+                        Button::new("unlock")
+                            .primary()
+                            .w_full()
+                            .h(px(38.))
+                            .font_semibold()
+                            .label(if state.unlocking {
+                                "Checking…"
+                            } else {
+                                "Unlock"
+                            })
+                            .loading(state.unlocking)
+                            .disabled(state.unlocking)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.unlock_app(window, cx)),
+                            ),
+                    )
+                    .children(state.errors.unlock.clone().map(|why| problem(why, look)))
+                    .when_some(quick_name.filter(|_| quick), |page, name| {
+                        page.child(
+                            choice(
+                                "unlock-quick",
+                                "icons/fingerprint-pattern.svg",
+                                format!("Use {name}"),
+                                None,
+                                look,
+                            )
+                            .on_click(cx.listener(|_, _, _, cx| Self::confirm_owner(true, cx))),
+                        )
+                    });
+            }
+            UnlockWith::System => {
+                let how = quick_name.map_or_else(
+                    || "your computer's password".to_owned(),
+                    |name| format!("{name} or your computer's password"),
+                );
+                page = page
+                    .child(note(format!("Unlock with {how} to see your codes."), look))
+                    .child(
+                        Button::new("unlock-system")
+                            .primary()
+                            .w_full()
+                            .h(px(38.))
+                            .font_semibold()
+                            .label("Unlock")
+                            .on_click(cx.listener(|_, _, _, cx| Self::confirm_owner(false, cx))),
+                    )
+                    .children(self.said.get("lock").map(|why| problem(why.clone(), look)));
+            }
+        }
+        page
+    }
+
     fn connect_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(backend) = service(cx) else { return };
         let read = |field: &Entity<InputState>| field.read(cx).value();
@@ -1264,27 +1479,17 @@ impl Settings {
                     })),
                 );
         } else if state.signing_in {
-            page = page
-                .child(note(
-                    "Finish signing in in your browser. This page updates when you are done.",
-                    look,
-                ))
-                .child(
-                    choice(
-                        "cancel-sign-in",
-                        "icons/x.svg",
-                        "Cancel sign-in",
-                        None,
-                        look,
-                    )
-                    .on_click(|_, _, cx| {
-                        if let Some(backend) = service(cx) {
-                            backend.cancel_sign_in();
-                        }
-                    }),
-                );
+            page = page.child(note("Signing in…", look));
         } else {
             page = page
+                .child(labelled("Papamo username", Input::new(&self.username)))
+                .child(labelled("Password", Input::new(&self.password)))
+                .child(labelled("Recovery words", Input::new(&self.words)))
+                .child(note(
+                    "The 12 words from your recovery kit, for your text message codes. Leave \
+                     them out if you have not connected a phone.",
+                    look,
+                ))
                 .child(
                     Button::new("sign-in")
                         .primary()
@@ -1292,16 +1497,7 @@ impl Settings {
                         .h(px(38.))
                         .font_semibold()
                         .label("Sign in with Papamo")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let Some(backend) = service(cx) else { return };
-                            match backend.sign_in() {
-                                Ok(()) => {
-                                    this.said.remove("account");
-                                    cx.notify();
-                                }
-                                Err(why) => this.say("account", why, cx),
-                            }
-                        })),
+                        .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
                 )
                 .child(note(
                     "Get the codes texted and emailed to you, and keep your authenticator \
@@ -1662,7 +1858,7 @@ impl Settings {
                 })),
         );
 
-        let in_bar = settings.is_none_or(|s| s.menu_bar);
+        let in_bar = settings.as_ref().is_none_or(|s| s.menu_bar);
         let (bar_title, bar_detail) = if cfg!(target_os = "windows") {
             (
                 "Show in the notification area",
@@ -1690,6 +1886,40 @@ impl Settings {
                 }),
         );
 
+        let snapshot = service(cx).map(|backend| backend.snapshot());
+        let password = snapshot
+            .as_ref()
+            .is_some_and(|s| matches!(s.unlock_with, crate::backend::UnlockWith::Password { .. }));
+        let quick = platform::quick_unlock().filter(|_| password).map(|name| {
+            switch_row(
+                "quick-unlock",
+                "icons/fingerprint-pattern.svg",
+                format!("Unlock with {name}"),
+                "Instead of your Papamo password, which still works".into(),
+                look,
+                Switch::new("quick-unlock-switch")
+                    .checked(settings.as_ref().is_some_and(|s| s.quick_unlock))
+                    .on_click(cx.listener(|_, on: &bool, _, cx| {
+                        if let Some(backend) = service(cx) {
+                            backend.set_quick_unlock(*on);
+                        }
+                        cx.notify();
+                    })),
+            )
+        });
+        let lock_now = choice(
+            "lock-now",
+            "icons/lock.svg",
+            "Lock now",
+            Some("pAutofill also locks after 10 minutes unused, and with your computer".into()),
+            look,
+        )
+        .on_click(|_, _, cx| {
+            if let Some(backend) = service(cx) {
+                backend.lock_now();
+            }
+        });
+
         div()
             .flex()
             .flex_col()
@@ -1697,6 +1927,10 @@ impl Settings {
             .child(version)
             .child(login)
             .child(bar)
+            .children(quick)
+            .when(snapshot.is_some_and(|s| s.can_lock), |rows| {
+                rows.child(lock_now)
+            })
     }
 
     /// The accounts an import found: how many, the free places on the plan, and each account
@@ -1863,8 +2097,45 @@ impl Settings {
 }
 
 impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = look(cx);
+        let demo = std::env::var_os("PAUTOFILL_DEMO").is_some();
+        // `PAUTOFILL_TAB=locked` with the demo shows the lock page for a made-up account, for
+        // screenshots; otherwise the demo never locks.
+        let locked = if demo {
+            (std::env::var("PAUTOFILL_TAB").as_deref() == Ok("locked")).then(|| {
+                crate::backend::Snapshot {
+                    locked: true,
+                    unlock_with: crate::backend::UnlockWith::Password {
+                        username: "ana".into(),
+                    },
+                    ..Default::default()
+                }
+            })
+        } else {
+            service(cx)
+                .map(|backend| backend.snapshot())
+                .filter(|s| s.locked)
+        };
+        if let Some(state) = locked {
+            let quick = service(cx).is_some_and(|backend| backend.settings().quick_unlock);
+            let page = self.lock_page(&state, quick, window, cx);
+            return div()
+                .id("lock-page")
+                .size_full()
+                .overflow_y_scroll()
+                .bg(look.paper)
+                .text_color(look.ink)
+                .child(page)
+                .into_any_element();
+        }
+        self.asked_system = false;
+        // Clicks and keys here count as use, which keeps pAutofill unlocked.
+        let used = |cx: &mut App| {
+            if let Some(backend) = service(cx) {
+                backend.touch();
+            }
+        };
         if let Some(welcome) = self.welcome(look, cx) {
             return div()
                 .id("welcome-page")
@@ -1883,11 +2154,14 @@ impl Render for Settings {
         let tabs = [Tab::Codes, Tab::Authenticator, Tab::Settings]
             .map(|tab| self.tab_button(tab, look, cx));
         div()
+            .id("settings-page")
             .size_full()
             .flex()
             .flex_col()
             .bg(look.paper)
             .text_color(look.ink)
+            .capture_any_mouse_down(move |_, _, cx| used(cx))
+            .capture_key_down(move |_, _, cx| used(cx))
             .child(
                 div()
                     .flex()
