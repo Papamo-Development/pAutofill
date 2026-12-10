@@ -296,8 +296,8 @@ bridge.install();
 // when the screen locks. While locked the toolbar opens the lock screen.
 const lockAlarm="pautofill-lock";
 async function showLock(){
-  const locked=await pautofillLock.isLocked();
-  await api.action.setPopup({popup:locked?"lock.html":"popup.html"}).catch(()=>{});
+  const page=await pautofillLock.page();
+  await api.action.setPopup({popup:page?"lock.html":"popup.html"}).catch(()=>{});
 }
 async function checkLock(){
   const now=Date.now();
@@ -320,5 +320,5 @@ async function checkLock(){
 api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===lockAlarm)void checkLock().catch(()=>{});});
 api.idle?.onStateChanged.addListener(state=>{if(state==="locked")void pautofillLock.lockNow().catch(()=>{});});
 api.storage.onChanged.addListener((changes,area)=>{
-  if(area==="session" && changes.locked)void showLock();
+  if(area==="session" && ["locked","pair","autofillAccount","smsGrant","recoverySkipped"].some(key=>key in changes))void showLock();
 });

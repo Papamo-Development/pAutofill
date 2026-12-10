@@ -11,6 +11,7 @@ use gpui_kit::{
         checkbox::Checkbox,
         input::{Input, InputEvent, InputState},
         menu::{DropdownMenu as _, PopupMenuItem},
+        scroll::ScrollableElement as _,
         switch::Switch,
         *,
     },
@@ -153,6 +154,10 @@ pub struct Settings {
     unlock_password: Entity<InputState>,
     /// Whether Touch ID or Windows Hello was offered for this lock, so it is asked only once.
     asked_system: bool,
+    /// "Skip" on the recovery words page, for this window.
+    recovery_skipped: bool,
+    /// Whose name the lock page's password field shows.
+    unlock_for: String,
     secret: Entity<InputState>,
     title: Entity<InputState>,
     server: Entity<InputState>,
@@ -250,9 +255,9 @@ pub fn show(cx: &mut App) {
                 let search = field("Search codes", false, cx);
                 cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify())
                     .detach();
-                let username = field("Username", false, cx);
+                let username = field("Papamo username", false, cx);
                 let password = field("Password", true, cx);
-                let unlock_password = field("Papamo password", true, cx);
+                let unlock_password = field("Password", true, cx);
 
                 let tick = cx.spawn(async move |this, cx| {
                     loop {
@@ -281,6 +286,8 @@ pub fn show(cx: &mut App) {
                     password,
                     unlock_password,
                     asked_system: false,
+                    recovery_skipped: false,
+                    unlock_for: String::new(),
                     secret: field("", true, cx),
                     title: field("e.g. Work account", false, cx),
                     server: field("https://sms.example.com/v1", false, cx),
@@ -303,6 +310,13 @@ pub fn show(cx: &mut App) {
                     said: HashMap::new(),
                     _tick: tick,
                 };
+                // The sign-in page starts with the username last used.
+                if let Some(name) = service(cx).and_then(|backend| backend.settings().last_username)
+                {
+                    settings
+                        .username
+                        .update(cx, |field, cx| field.set_value(name, window, cx));
+                }
                 // Enter in a password field does what its button does.
                 cx.subscribe_in(
                     &settings.password,
@@ -911,25 +925,16 @@ impl Settings {
         .detach();
     }
 
-    /// Signs in with the Papamo username and password, and the recovery words if typed.
+    /// Signs in with the Papamo username and password. The recovery words come on the next page.
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(backend) = service(cx) else { return };
         let read = |field: &Entity<InputState>| field.read(cx).value();
-        let (username, password, words) = (
-            read(&self.username),
-            read(&self.password),
-            read(&self.words),
-        );
-        let words = words.trim();
-        match backend.sign_in_with_password(
-            &username,
-            &password,
-            (!words.is_empty()).then_some(words),
-        ) {
+        let (username, password) = (read(&self.username), read(&self.password));
+        match backend.sign_in_with_password(&username, &password, None) {
             Ok(()) => {
-                for field in [&self.password, &self.words] {
-                    field.update(cx, |field, cx| field.set_value("", window, cx));
-                }
+                self.password
+                    .update(cx, |field, cx| field.set_value("", window, cx));
+                self.recovery_skipped = false;
                 self.said.remove("account");
                 cx.notify();
             }
@@ -973,12 +978,13 @@ impl Settings {
         .detach();
     }
 
-    /// What shows while pAutofill is locked: the Papamo password, or the system's own check.
+    /// What shows while pAutofill is locked: the Papamo password and Log out, or the system's own
+    /// check; Touch ID or Windows Hello below, once switched on.
     fn lock_page(
         &mut self,
         state: &crate::backend::Snapshot,
         quick: bool,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         use crate::backend::UnlockWith;
@@ -996,42 +1002,18 @@ impl Settings {
             self.asked_system = true;
             Self::confirm_owner(!system, cx);
         }
-        let mut page = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .px(px(24.))
-            .pt(px(48.))
-            .pb(px(24.))
-            .child(
-                div()
-                    .size(px(48.))
-                    .rounded(px(12.))
-                    .bg(look.surface)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        svg()
-                            .path("icons/lock.svg")
-                            .size(px(24.))
-                            .text_color(look.ink),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(px(22.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("pAutofill is locked"),
-            );
+        let mut body = div().flex().flex_col().gap(px(10.));
         match &state.unlock_with {
             UnlockWith::Password { username } => {
-                page = page
-                    .child(note(
-                        format!("Enter the Papamo password for {username} to see your codes."),
-                        look,
-                    ))
+                if self.unlock_for != *username {
+                    self.unlock_for.clone_from(username);
+                    self.unlock_password.update(cx, |field, cx| {
+                        field.set_placeholder(format!("Password for {username}"), window, cx);
+                    });
+                }
+                body = body
                     .child(Input::new(&self.unlock_password))
+                    .children(state.errors.unlock.clone().map(|why| problem(why, look)))
                     .child(
                         Button::new("unlock")
                             .primary()
@@ -1049,40 +1031,49 @@ impl Settings {
                                 cx.listener(|this, _, window, cx| this.unlock_app(window, cx)),
                             ),
                     )
-                    .children(state.errors.unlock.clone().map(|why| problem(why, look)))
-                    .when_some(quick_name.filter(|_| quick), |page, name| {
-                        page.child(
-                            choice(
-                                "unlock-quick",
-                                "icons/fingerprint-pattern.svg",
-                                format!("Use {name}"),
-                                None,
-                                look,
-                            )
-                            .on_click(cx.listener(|_, _, _, cx| Self::confirm_owner(true, cx))),
+                    .child(
+                        Button::new("lock-log-out")
+                            .ghost()
+                            .w_full()
+                            .h(px(34.))
+                            .label("Log out")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(backend) = service(cx) {
+                                    backend.sign_out();
+                                }
+                                this.said.clear();
+                                cx.notify();
+                            })),
+                    )
+                    .when_some(quick_name.filter(|_| quick), |body, name| {
+                        body.child(
+                            Button::new("unlock-quick")
+                                .outline()
+                                .w_full()
+                                .h(px(38.))
+                                .icon(Icon::empty().path("icons/fingerprint-pattern.svg"))
+                                .label(format!("Use {name}"))
+                                .on_click(cx.listener(|_, _, _, cx| Self::confirm_owner(true, cx))),
                         )
                     });
             }
             UnlockWith::System => {
-                let how = quick_name.map_or_else(
-                    || "your computer's password".to_owned(),
-                    |name| format!("{name} or your computer's password"),
-                );
-                page = page
-                    .child(note(format!("Unlock with {how} to see your codes."), look))
+                let label = quick_name
+                    .map_or_else(|| "Unlock".to_owned(), |name| format!("Unlock with {name}"));
+                body = body
                     .child(
                         Button::new("unlock-system")
                             .primary()
                             .w_full()
                             .h(px(38.))
                             .font_semibold()
-                            .label("Unlock")
+                            .label(label)
                             .on_click(cx.listener(|_, _, _, cx| Self::confirm_owner(false, cx))),
                     )
                     .children(self.said.get("lock").map(|why| problem(why.clone(), look)));
             }
         }
-        page
+        Self::simple_page(body, look, cx)
     }
 
     fn connect_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1382,65 +1373,180 @@ impl Settings {
         .children(self.outcome("authenticator", look))
     }
 
-    /// The first screen while nothing is set up: no Papamo account, no pVault server and no
-    /// authenticators. It offers both ways to get codes, or skipping to keep authenticators on
-    /// this computer only.
-    fn welcome(&self, look: Look, cx: &mut Context<Self>) -> Option<Div> {
-        let state = service(cx)?.snapshot();
-        let set_up = state.account.is_some()
-            || !matches!(state.sms, SmsState::NotConnected)
-            || !state.authenticators.is_empty();
-        if self.welcome == Welcome::Skipped || set_up {
-            return None;
-        }
-        Some(
+    /// The layout of the pages without tabs: a big logo over a short form, centred, with the
+    /// privacy policy and terms at the foot.
+    fn simple_page(body: Div, look: Look, cx: &mut Context<Self>) -> Div {
+        let link = |id: &'static str, label: &'static str, url: &'static str| {
             div()
-                .flex()
-                .flex_col()
-                .gap(px(14.))
-                .px(px(24.))
-                .pt(px(40.))
-                .pb(px(24.))
-                .child(img(picker::logo()).size(px(48.)).rounded(px(10.)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .text_size(px(22.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Welcome to pAutofill"),
-                        )
-                        .child(note(
-                            "Codes from your texts, emails and authenticators, filled into any \
-                             app with one shortcut. Choose where your codes come from.",
-                            look,
-                        )),
-                )
-                .child(self.account_setup(&state, look, cx))
-                .children(
-                    self.said
-                        .get("account")
-                        .map(|why| problem(why.clone(), look)),
-                )
-                .child(
-                    div()
-                        .id("skip")
-                        .pt(px(6.))
-                        .text_size(px(12.))
-                        .text_color(look.muted)
-                        .cursor_pointer()
-                        .hover(move |style| style.text_color(look.ink))
-                        .child("Skip for now and keep authenticators on this computer")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.welcome = Welcome::Skipped;
-                            this.tab = Tab::Authenticator;
-                            cx.notify();
-                        })),
-                ),
-        )
+                .id(id)
+                .cursor_pointer()
+                .hover(move |style| style.text_color(look.ink))
+                .child(label)
+                .on_click(move |_, _, cx: &mut App| cx.open_url(url))
+        };
+        let _ = cx;
+        div()
+            .min_h_full()
+            .flex()
+            .flex_col()
+            .px(px(28.))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .gap(px(10.))
+                    .py(px(28.))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .pb(px(18.))
+                            .child(img(picker::logo()).size(px(88.)).rounded(px(20.))),
+                    )
+                    .child(body),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .gap(px(16.))
+                    .pb(px(16.))
+                    .text_size(px(12.))
+                    .text_color(look.muted)
+                    .child(link(
+                        "privacy",
+                        "Privacy policy",
+                        "https://www.papamo.dev/privacy",
+                    ))
+                    .child(link("terms", "Terms", "https://www.papamo.dev/terms")),
+            )
+    }
+
+    /// Signed out: the username and password, or a self-hosted pVault. pAutofill needs one of
+    /// the two.
+    fn sign_in_page(&mut self, state: &crate::backend::Snapshot, cx: &mut Context<Self>) -> Div {
+        let look = look(cx);
+        let error = state
+            .errors
+            .sign_in
+            .clone()
+            .or_else(|| self.said.get("account").cloned());
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(Input::new(&self.username))
+            .child(Input::new(&self.password))
+            .children(error.map(|why| problem(why, look)))
+            .child(
+                Button::new("sign-in")
+                    .primary()
+                    .w_full()
+                    .h(px(38.))
+                    .font_semibold()
+                    .label(if state.signing_in {
+                        "Signing in…"
+                    } else {
+                        "Sign in"
+                    })
+                    .loading(state.signing_in)
+                    .disabled(state.signing_in)
+                    .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
+            )
+            .child(
+                Button::new("self-hosted")
+                    .ghost()
+                    .w_full()
+                    .h(px(34.))
+                    .label("Use my own server")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.own_server = !this.own_server;
+                        cx.notify();
+                    })),
+            );
+        if self.own_server {
+            body = body.child(self.own_server_form(look, cx));
+        }
+        Self::simple_page(body, look, cx)
+    }
+
+    /// Signed in, but the text message archive still needs its key: the recovery words or the
+    /// recovery kit PDF. Skipped by those who have not connected a phone.
+    fn recovery_page(&mut self, cx: &mut Context<Self>) -> Div {
+        let look = look(cx);
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(note(
+                "Your recovery kit unlocks the codes texted to you. It is asked once.",
+                look,
+            ))
+            .child(Input::new(&self.words))
+            .children(
+                self.said
+                    .get("recovery")
+                    .map(|why| problem(why.clone(), look)),
+            )
+            .child(
+                Button::new("recovery-continue")
+                    .primary()
+                    .w_full()
+                    .h(px(38.))
+                    .font_semibold()
+                    .label("Continue")
+                    .on_click(cx.listener(|this, _, window, cx| this.unlock(window, cx))),
+            )
+            .child(
+                Button::new("recovery-pdf")
+                    .w_full()
+                    .h(px(34.))
+                    .label("Choose recovery kit PDF")
+                    .on_click(cx.listener(|_, _, _, cx| Self::unlock_with_kit(cx))),
+            )
+            .child(
+                Button::new("recovery-skip")
+                    .ghost()
+                    .w_full()
+                    .h(px(34.))
+                    .label("Skip, I have not connected a phone")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.recovery_skipped = true;
+                        this.said.remove("recovery");
+                        cx.notify();
+                    })),
+            );
+        Self::simple_page(body, look, cx)
+    }
+
+    /// The form for a self-hosted pVault.
+    fn own_server_form(&self, look: Look, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(note(
+                "From your pVault server: its API address, a Browser autofill token from its \
+                 Settings, and the recovery phrase or key from pairing.",
+                look,
+            ))
+            .child(labelled("Server API address", Input::new(&self.server)))
+            .child(labelled("Browser autofill token", Input::new(&self.token)))
+            .child(labelled(
+                "Recovery phrase or original key",
+                Input::new(&self.key),
+            ))
+            .child(
+                Button::new("connect-own")
+                    .primary()
+                    .w_full()
+                    .h(px(38.))
+                    .font_semibold()
+                    .label("Connect")
+                    .on_click(cx.listener(|this, _, window, cx| this.connect_own(window, cx))),
+            )
     }
 
     /// Signing in with Papamo, or connecting a self-hosted pVault: in Settings and on the welcome
@@ -1478,70 +1584,9 @@ impl Settings {
                         this.say("account", "Signed out.", cx);
                     })),
                 );
-        } else if state.signing_in {
-            page = page.child(note("Signing in…", look));
-        } else {
-            page = page
-                .child(labelled("Papamo username", Input::new(&self.username)))
-                .child(labelled("Password", Input::new(&self.password)))
-                .child(labelled("Recovery words", Input::new(&self.words)))
-                .child(note(
-                    "The 12 words from your recovery kit, for your text message codes. Leave \
-                     them out if you have not connected a phone.",
-                    look,
-                ))
-                .child(
-                    Button::new("sign-in")
-                        .primary()
-                        .w_full()
-                        .h(px(38.))
-                        .font_semibold()
-                        .label("Sign in with Papamo")
-                        .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
-                )
-                .child(note(
-                    "Get the codes texted and emailed to you, and keep your authenticator \
-                     entries in step with your other devices.",
-                    look,
-                ))
-                .when(matches!(state.sms, SmsState::NotConnected), |page| {
-                    page.child(
-                        choice(
-                            "self-hosted",
-                            "icons/globe.svg",
-                            "Use my own server",
-                            Some("Self-hosted pVault".into()),
-                            look,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.own_server = !this.own_server;
-                            cx.notify();
-                        })),
-                    )
-                });
         }
         if self.own_server && !signed_in {
-            page = page
-                .child(note(
-                    "From your pVault server: its API address, a Browser autofill token from its \
-                     Settings, and the recovery phrase or key from pairing.",
-                    look,
-                ))
-                .child(labelled("Server API address", Input::new(&self.server)))
-                .child(labelled("Browser autofill token", Input::new(&self.token)))
-                .child(labelled(
-                    "Recovery phrase or original key",
-                    Input::new(&self.key),
-                ))
-                .child(
-                    Button::new("connect-own")
-                        .primary()
-                        .w_full()
-                        .h(px(38.))
-                        .font_semibold()
-                        .label("Connect")
-                        .on_click(cx.listener(|this, _, window, cx| this.connect_own(window, cx))),
-                );
+            page = page.child(self.own_server_form(look, cx));
         }
         page
     }
@@ -2100,34 +2145,61 @@ impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = look(cx);
         let demo = std::env::var_os("PAUTOFILL_DEMO").is_some();
-        // `PAUTOFILL_TAB=locked` with the demo shows the lock page for a made-up account, for
-        // screenshots; otherwise the demo never locks.
-        let locked = if demo {
-            (std::env::var("PAUTOFILL_TAB").as_deref() == Ok("locked")).then(|| {
-                crate::backend::Snapshot {
-                    locked: true,
-                    unlock_with: crate::backend::UnlockWith::Password {
-                        username: "ana".into(),
-                    },
-                    ..Default::default()
-                }
-            })
-        } else {
-            service(cx)
-                .map(|backend| backend.snapshot())
-                .filter(|s| s.locked)
-        };
-        if let Some(state) = locked {
-            let quick = service(cx).is_some_and(|backend| backend.settings().quick_unlock);
-            let page = self.lock_page(&state, quick, window, cx);
-            return div()
-                .id("lock-page")
+        // A page of its own, with no tabs: signing in, the recovery kit, or the lock.
+        let alone = |id: &'static str, page: Div| {
+            div()
+                .id(id)
                 .size_full()
-                .overflow_y_scroll()
                 .bg(look.paper)
                 .text_color(look.ink)
                 .child(page)
-                .into_any_element();
+                .overflow_y_scrollbar()
+                .into_any_element()
+        };
+        // With the demo, `PAUTOFILL_TAB=locked`, `sign-in` or `recovery` shows that page for a
+        // made-up account, for screenshots; otherwise the demo shows the tabs.
+        let state = if demo {
+            let asked = std::env::var("PAUTOFILL_TAB").unwrap_or_default();
+            let made_up = crate::backend::Snapshot {
+                locked: asked == "locked",
+                unlock_with: crate::backend::UnlockWith::Password {
+                    username: "ana".into(),
+                },
+                ..Default::default()
+            };
+            match asked.as_str() {
+                "locked" => {
+                    // Shows the Touch ID button without asking for Touch ID.
+                    self.asked_system = true;
+                    return alone("lock-page", self.lock_page(&made_up, true, window, cx));
+                }
+                "sign-in" => return alone("sign-in-page", self.sign_in_page(&made_up, cx)),
+                "recovery" => return alone("recovery-page", self.recovery_page(cx)),
+                _ => None,
+            }
+        } else {
+            service(cx).map(|backend| (backend.snapshot(), backend.settings()))
+        };
+        if let Some((state, settings)) = state {
+            let offered = self.welcome == Welcome::Offered;
+            // Neither a Papamo account nor a pVault server of one's own: sign in first.
+            let signed_out = state.account.is_none() && matches!(state.sms, SmsState::NotConnected);
+            if offered && signed_out {
+                self.asked_system = false;
+                return alone("sign-in-page", self.sign_in_page(&state, cx));
+            }
+            if state.locked {
+                let page = self.lock_page(&state, settings.quick_unlock, window, cx);
+                return alone("lock-page", page);
+            }
+            if offered
+                && state.account.is_some()
+                && matches!(state.sms, SmsState::Locked)
+                && !self.recovery_skipped
+            {
+                self.asked_system = false;
+                return alone("recovery-page", self.recovery_page(cx));
+            }
         }
         self.asked_system = false;
         // Clicks and keys here count as use, which keeps pAutofill unlocked.
@@ -2136,16 +2208,6 @@ impl Render for Settings {
                 backend.touch();
             }
         };
-        if let Some(welcome) = self.welcome(look, cx) {
-            return div()
-                .id("welcome-page")
-                .size_full()
-                .overflow_y_scroll()
-                .bg(look.paper)
-                .text_color(look.ink)
-                .child(welcome)
-                .into_any_element();
-        }
         let body = match self.tab {
             Tab::Codes => self.codes_tab(look, cx),
             Tab::Authenticator => self.authenticator_tab(look, cx),
@@ -2191,11 +2253,11 @@ impl Render for Settings {
                     .id("page")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .px(px(14.))
                     .pt(px(6.))
                     .pb(px(14.))
-                    .child(body),
+                    .child(body)
+                    .overflow_y_scrollbar(),
             )
             .into_any_element()
     }

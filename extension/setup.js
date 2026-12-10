@@ -267,16 +267,10 @@ el("skip-inbox").onclick=()=>{
 el("retry").onclick=()=>{void listen(addingInbox);};
 el("logout").onclick=async()=>{clearAccount();await api.storage.session.remove(["autofillAccount","pair","signin"]);await pautofillLock.forget();status("Disconnected from this browser.");};
 window.addEventListener("pagehide",stop);
-// While locked, only signing in again shows here; it unlocks pAutofill too.
+// Locked, signed out or waiting for the recovery kit: the lock page first, then back here.
 (async()=>{
+  if(await pautofillLock.page()){location.replace("lock.html?next=setup.html");return;}
   const {autofillAccount}=await api.storage.session.get("autofillAccount");
-  if(await pautofillLock.isLocked()){
-    clearAccount();
-    const id=await pautofillLock.who();
-    if(id)el("login-username").value=id.username;
-    el("signin-intro").textContent="pAutofill is locked. Sign in again with your recovery words, or unlock it from the toolbar with your password.";
-    return;
-  }
   await adopt(autofillAccount);
 })();
 

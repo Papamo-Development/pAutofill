@@ -1,29 +1,61 @@
-// The lock screen: the toolbar popup while pAutofill is locked, and where pages that show codes
-// send you until it is unlocked (?next=page.html).
+// The pages shown instead of the codes, with no tabs: signing in, unlocking, and the recovery kit.
+// The toolbar opens this while one is needed, and pages that show codes send you here
+// (?next=page.html) until it is done.
 const api=globalThis.browser??chrome;
 const el=id=>document.getElementById(id);
 const next=new URLSearchParams(location.search).get("next");
 // Only this extension's own pages.
 const target=["popup.html","setup.html","email.html"].includes(next?.split("?")[0]) ? next : "popup.html";
-pautofillLock.who().then(id=>{
-  if(id)el("unlock-who").textContent="Enter the Papamo password for "+id.username+" to see your codes.";
+const forms={"sign-in":el("sign-in"),"unlock":el("unlock"),"recovery":el("recovery")};
+async function route(){
+  const page=await pautofillLock.page();
+  if(!page){location.replace(target);return;}
+  for(const [name,form] of Object.entries(forms))form.hidden=name!==page;
+  if(page==="sign-in"){
+    const {lastUsername}=await api.storage.local.get("lastUsername");
+    if(lastUsername && !el("username").value)el("username").value=lastUsername;
+    (el("username").value?el("password"):el("username")).focus();
+  }else if(page==="unlock"){
+    const id=await pautofillLock.who();
+    el("unlock-password").placeholder=id?"Password for "+id.username:"Password";
+    el("unlock-password").focus();
+  }else el("words").focus();
+}
+// Runs a form's action with its button busy, and shows what went wrong under the fields.
+function act(form,button,error,action){
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    el(button).disabled=true;el(error).textContent="";
+    try{await action();await route();}
+    catch(why){el(error).textContent=why.message||"Something went wrong. Try again.";}
+    finally{el(button).disabled=false;}
+  };
+}
+act(forms["sign-in"],"sign-in-button","sign-in-error",async()=>{
+  // Firefox asks for site access separately from installing.
+  if(!await api.permissions.request({origins:["https://www.papamo.dev/*","https://autofill.papamo.dev/*","https://na.sms.papamo.dev/*"]}))
+    throw Error("pAutofill needs access to papamo.dev to sign in.");
+  el("sign-in-button").textContent="Signing in…";
+  try{await pautofillLock.signIn(el("username").value,el("password").value);}
+  finally{el("sign-in-button").textContent="Sign in";}
+  el("password").value="";
 });
-pautofillLock.isLocked().then(locked=>{if(!locked)location.replace(target);});
-el("unlock-form").onsubmit=async event=>{
-  event.preventDefault();
-  const field=el("unlock-password"), button=el("unlock");
-  if(!field.value)return;
-  button.disabled=true;el("unlock-error").textContent="";
-  try{
-    await pautofillLock.unlock(field.value);
-    field.value="";
-    location.replace(target);
-  }catch(error){
-    el("unlock-error").textContent=error.message;
-    field.select();
-  }finally{button.disabled=false;}
+act(forms.unlock,"unlock-button","unlock-error",async()=>{
+  el("unlock-button").textContent="Checking…";
+  try{await pautofillLock.unlock(el("unlock-password").value);}
+  finally{el("unlock-button").textContent="Unlock";}
+  el("unlock-password").value="";
+});
+act(forms.recovery,"recovery-button","recovery-error",async()=>{
+  await pautofillLock.addKey(el("words").value);
+  el("words").value="";
+});
+el("log-out").onclick=async()=>{await pautofillLock.forget();el("unlock-password").value="";await route();};
+el("skip").onclick=async()=>{
+  const {autofillAccount}=await api.storage.session.get("autofillAccount");
+  await api.storage.session.set({recoverySkipped:autofillAccount?.subject??true});
+  await route();
 };
-el("sign-in-again").onclick=async()=>{
-  await api.runtime.sendMessage({type:"ui:open-tab",url:api.runtime.getURL("setup.html")}).catch(()=>{});
-  window.close();
-};
+// A self-hosted pVault connects from the popup's own form.
+el("own-server").onclick=()=>location.replace("popup.html?self=1");
+void route();

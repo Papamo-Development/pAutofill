@@ -16,7 +16,8 @@ type Lock = {
   isLocked(): Promise<boolean>; lockNow(): Promise<boolean>; touch(): Promise<void>;
   unlock(p: string): Promise<void>; signIn(u: string, p: string, w?: string): Promise<{subject: string}>;
   who(): Promise<{username: string; subject: string} | null>; forget(): Promise<void>;
-  recoveryKey(w: string): Promise<string | null>;
+  recoveryKey(w: string): Promise<string | null>; addKey(w: string): Promise<void>;
+  page(): Promise<"unlock" | "sign-in" | "recovery" | null>;
 };
 let lock: Lock;
 let areas: Record<string, Map<string, unknown>>;
@@ -133,4 +134,31 @@ test("without a Papamo account there is nothing that can unlock it, so it stays 
   await lock.forget();
   restart();
   expect(await lock.lockNow()).toBe(false);
+});
+
+test("signing in without the recovery words asks for them next, once, and keeps them locked away", async () => {
+  expect(await lock.page()).toBe("sign-in");
+  await lock.signIn("ana", "right");
+  expect(await lock.page()).toBe("recovery");
+  expect(areas.local.get("lastUsername")).toBe("ana");
+  await expect(lock.addKey("not the words")).rejects.toThrow("Check your 12 recovery words.");
+  await lock.addKey(words);
+  expect(await lock.page()).toBe(null);
+  // Locked and unlocked again with the password, the key added later comes back too.
+  areas.session.delete("pair");
+  await lock.lockNow();
+  expect(await lock.page()).toBe("unlock");
+  await lock.unlock("right");
+  expect((areas.session.get("pair") as {key: string}).key).toBe(await lock.recoveryKey(words));
+});
+
+test("skipping the recovery words, and logging out from the lock", async () => {
+  await lock.signIn("ana", "right");
+  areas.session.set("recoverySkipped", "42");
+  expect(await lock.page()).toBe(null);
+  await lock.lockNow();
+  expect(await lock.page()).toBe("unlock");
+  await lock.forget();
+  expect(await lock.page()).toBe("sign-in");
+  expect(await lock.who()).toBe(null);
 });

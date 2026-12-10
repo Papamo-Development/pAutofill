@@ -1,6 +1,17 @@
-// Locked: show the lock screen instead. The toolbar normally opens it directly; this covers the
-// moment between locking and the toolbar switching over. Using the popup keeps it unlocked.
-pautofillLock.isLocked().then(locked=>{if(locked)location.replace("lock.html");else void pautofillLock.touch();});
+// Locked, signed out, or waiting for the recovery kit: show that page instead. The toolbar
+// normally opens it directly; this covers the moment before it switches over. With ?self=1 the
+// popup shows only the form for a self-hosted pVault, reached from the sign-in page.
+const alone=new URLSearchParams(location.search).has("self");
+if(alone)document.body.classList.add("alone");
+async function leave(){
+  const page=await pautofillLock.page();
+  if(page && !(alone && page==="sign-in"))location.replace("lock.html");
+  else if(alone && !page)location.replace("popup.html");
+}
+void leave().then(()=>pautofillLock.touch());
+(globalThis.browser??chrome).storage.onChanged.addListener((changes,area)=>{
+  if(area==="session" && ["locked","pair","autofillAccount","smsGrant"].some(key=>key in changes))void leave();
+});
 document.addEventListener("pointerdown",()=>void pautofillLock.touch(),{capture:true});
 document.addEventListener("keydown",()=>void pautofillLock.touch(),{capture:true});
 const api=globalThis.browser??chrome;
@@ -49,7 +60,7 @@ function show(pair){
   if(connected)el("who").textContent=pair.username||(pair.server===hosted?"your Papamo account":new URL(pair.server).host);
   el("server").value=customServer;
 }
-el("mode").onclick=()=>{custom=false;status("");show(null)};
+el("mode").onclick=()=>{if(alone){location.replace("lock.html");return}custom=false;status("");show(null)};
 el("self").onclick=()=>{custom=true;status("Enter the address and Browser autofill token from pVault Settings, and your recovery words.");show(null)};
 let currentTab;
 let blockedSites=[];
@@ -66,6 +77,7 @@ async function detect(){
   const {server,blockedSites:blocked=[]}=await api.storage.local.get(["server","blockedSites"]);
   blockedSites=blocked;
   if(server && server!==hosted){customServer=server;custom=true}
+  if(alone)custom=true;
   const [tab]=await api.tabs.query({active:true,currentWindow:true});
   currentTab=tab;
   // Firefox asks for site access separately from installing.

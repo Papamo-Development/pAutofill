@@ -247,3 +247,10 @@ header { padding:12px 14px 2px; border-bottom:0; background:transparent; color:v
 .plus-link { color:inherit; text-decoration:underline; text-underline-offset:2px; white-space:nowrap; }
 .plus-link .icon { display:inline-block; width:12px; height:12px; margin-left:3px; vertical-align:-1px; }
 .plus-link:hover { text-decoration-thickness:2px; }
+
+/* The self-hosted form on its own, from the sign-in page: no tabs, nothing else. */
+.alone .tabs, .alone #codes-pane, .alone #auth-pane, .alone #settings-pane > :not(#custom, #status, #signed-out),
+.alone #signed-out > :not(#here) { display:none !important; }
+.alone #settings-pane, .alone #custom { display:block !important; }
+.alone #mode { display:inline-block !important; }
+.alone #signed-out { display:block !important; }

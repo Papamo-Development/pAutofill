@@ -28,24 +28,36 @@
   }
 
   async function derive(password, salt) {
-    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-    return crypto.subtle.deriveKey({name:"PBKDF2", hash:"SHA-256", salt, iterations:ROUNDS}, base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    return new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt, iterations:ROUNDS}, base, 256));
+  }
+  const aes = raw => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt","decrypt"]);
+
+  /** Keeps {autofillAccount, pair, smsGrant} encrypted under the password. The key made from the
+   *  password stays in storage.session (memory, cleared when the browser closes), so adding the
+   *  recovery words later can update the kept login without asking for the password again. */
+  async function keep(password, login) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const raw = await derive(password, salt);
+    await api.storage.session.set({keepKey:{salt:text(salt), key:text(raw)}});
+    await rekeep(login);
   }
 
-  /** Keeps {autofillAccount, pair} encrypted under the password. */
-  async function keep(password, login) {
-    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await derive(password, salt);
-    const data = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, new TextEncoder().encode(JSON.stringify(login)));
+  async function rekeep(login) {
+    const {keepKey} = await api.storage.session.get("keepKey");
+    if (!keepKey) return;
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({name:"AES-GCM", iv}, await aes(bytes(keepKey.key)), new TextEncoder().encode(JSON.stringify(login)));
     const {username, subject} = login.autofillAccount;
-    await api.storage.local.set({kept:{username, subject, salt:text(salt), iv:text(iv), data:text(data)}});
+    await api.storage.local.set({kept:{username, subject, salt:keepKey.salt, iv:text(iv), data:text(data)}});
   }
 
   /** The kept login, or null when the password does not open it (it changed since). */
   async function open(password, kept) {
     try {
-      const key = await derive(password, bytes(kept.salt));
-      const clear = await crypto.subtle.decrypt({name:"AES-GCM", iv:bytes(kept.iv)}, key, bytes(kept.data));
+      const raw = await derive(password, bytes(kept.salt));
+      const clear = await crypto.subtle.decrypt({name:"AES-GCM", iv:bytes(kept.iv)}, await aes(raw), bytes(kept.data));
+      await api.storage.session.set({keepKey:{salt:kept.salt, key:text(raw)}});
       return JSON.parse(new TextDecoder().decode(clear));
     } catch { return null; }
   }
@@ -79,17 +91,19 @@
     if (!id) throw Error("Sign in again.");
     await call("check", {username:id.username, password, subject:id.subject});
     const {kept} = await api.storage.local.get("kept");
-    const session = await api.storage.session.get(["autofillAccount","pair"]);
+    const session = await api.storage.session.get(["autofillAccount","pair","smsGrant"]);
     const restored = kept ? await open(password, kept) : null;
     if (restored) {
       const fresh = {};
       if (!session.autofillAccount && restored.autofillAccount) fresh.autofillAccount = restored.autofillAccount;
       if (!session.pair && restored.pair) fresh.pair = restored.pair;
+      if (!session.smsGrant && restored.smsGrant) fresh.smsGrant = restored.smsGrant;
       if (fresh.pair) await api.storage.local.set({server:fresh.pair.server});
       await api.storage.session.set(fresh);
     } else if (session.autofillAccount) {
       // The password changed on papamo.dev: keep the login under the new one.
-      await keep(password, {autofillAccount:session.autofillAccount, ...(session.pair ? {pair:session.pair} : {})});
+      await keep(password, {autofillAccount:session.autofillAccount, ...(session.pair ? {pair:session.pair} : {}),
+        ...(session.smsGrant ? {smsGrant:session.smsGrant} : {})});
     } else {
       throw Error("Your Papamo password changed. Sign in again with your recovery words.");
     }
@@ -130,18 +144,49 @@
     // Without new words, a pairing for the same account keeps its key with the new session.
     const pair = key ? {personalKit:true, key, token:grant.sms.token, server:HOSTED_SMS, subject:autofillAccount.subject, username:grant.username}
       : old?.key && old.subject === autofillAccount.subject && old.server === HOSTED_SMS ? {...old, token:grant.sms.token, username:grant.username} : null;
+    // Without the archive key yet, the pVault session waits for the recovery words.
+    const smsGrant = pair ? null : {server:HOSTED_SMS, token:grant.sms.token};
     if (pair) await api.storage.local.set({server:HOSTED_SMS});
     else await api.storage.session.remove("pair");
-    await api.storage.session.set({autofillAccount, ...(pair ? {pair} : {}), locked:false, lastUsed:Date.now()});
-    await keep(password, {autofillAccount, ...(pair ? {pair} : {})});
+    await api.storage.session.remove(["smsGrant","recoverySkipped"]);
+    await api.storage.session.set({autofillAccount, ...(pair ? {pair} : {smsGrant}), locked:false, lastUsed:Date.now()});
+    await api.storage.local.set({lastUsername:autofillAccount.username});
+    await keep(password, {autofillAccount, ...(pair ? {pair} : {smsGrant})});
     return autofillAccount;
+  }
+
+  /** Unlocks text messages with the recovery words after signing in. Throws an Error with the
+   *  message to show. */
+  async function addKey(words) {
+    const key = await recoveryKey(words);
+    if (!key) throw Error("Check your 12 recovery words.");
+    const {autofillAccount:a, smsGrant} = await api.storage.session.get(["autofillAccount","smsGrant"]);
+    if (!a || !smsGrant) throw Error("Sign in again.");
+    const pair = {personalKit:true, key, token:smsGrant.token, server:smsGrant.server, subject:a.subject, username:a.username};
+    await api.storage.local.set({server:smsGrant.server});
+    await api.storage.session.set({pair});
+    await api.storage.session.remove("smsGrant");
+    await rekeep({autofillAccount:a, pair});
+  }
+
+  /** Which page the toolbar shows instead of the codes: "unlock", "sign-in", "recovery", or
+   *  null for none. pAutofill needs a Papamo account or a pVault server of one's own. */
+  async function page() {
+    if (await isLocked()) return "unlock";
+    const {autofillAccount:a, pair, smsGrant, recoverySkipped} =
+      await api.storage.session.get(["autofillAccount","pair","smsGrant","recoverySkipped"]);
+    const account = a?.expires > Date.now() ? a : null;
+    if (!account && !pair) return "sign-in";
+    if (account && !pair && smsGrant && recoverySkipped !== account.subject) return "recovery";
+    return null;
   }
 
   /** Signing out forgets the kept login too. */
   async function forget() {
     await api.storage.local.remove("kept");
+    await api.storage.session.remove(["autofillAccount","pair","signin","recentCodes","smsGrant","keepKey","recoverySkipped"]);
     await api.storage.session.set({locked:false});
   }
 
-  globalThis.pautofillLock = {IDLE, isLocked, lockNow, touch, unlock, signIn, who, recoveryKey, forget};
+  globalThis.pautofillLock = {IDLE, isLocked, lockNow, touch, unlock, signIn, addKey, page, who, recoveryKey, forget};
 })();

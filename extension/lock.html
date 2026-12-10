@@ -2,32 +2,57 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>pAutofill is locked</title>
+  <title>pAutofill</title>
   <link rel="stylesheet" href="popup.css">
   <link rel="icon" href="icon.png">
   <style>
-    body { height:auto; min-height:300px; }
-    .locked { padding:20px; display:grid; gap:10px; }
-    .locked h2 { font-size:22px; letter-spacing:-.04em; }
-    .locked p { color:var(--muted); font-size:13px; }
-    .locked label { margin:4px 0 0; }
-    #unlock-error { color:#b3261e; font-size:12px; }
-    @media (prefers-color-scheme: dark) { #unlock-error { color:#ffb4ab; } }
-    .locked a, .locked button.quiet { font-size:12px; color:var(--muted); text-align:left; }
+    body { min-height:460px; display:flex; flex-direction:column; }
+    .alone { flex:1; display:flex; flex-direction:column; justify-content:center; gap:10px; padding:28px 24px 16px; }
+    .alone .logo { display:block; margin:0 auto 18px; width:88px; height:88px; border-radius:20px; }
+    .alone form { display:grid; gap:10px; }
+    .alone input { width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:transparent; color:inherit; }
+    .alone .primary { justify-content:center; }
+    .ghost { width:100%; padding:9px; border:0; border-radius:8px; background:transparent; font-weight:600; }
+    .ghost:hover { background:var(--hover); }
+    .outline { width:100%; padding:9px; border:1px solid var(--line); border-radius:8px; background:transparent; font-weight:600; }
+    .outline:hover { background:var(--hover); }
+    .note { color:var(--muted); font-size:13px; }
+    .error { color:#b3261e; font-size:12px; }
+    .error:empty { display:none; }
+    @media (prefers-color-scheme: dark) { .error { color:#ffb4ab; } }
+    footer { display:flex; justify-content:center; gap:16px; padding:0 0 16px; font-size:12px; }
+    footer a { color:var(--muted); text-decoration:none; }
+    footer a:hover { color:var(--ink); }
   </style>
 </head>
 <body>
-  <header>
-    <h1><span class="brand"><img src="icon.png" width="26" height="26" alt="">pAutofill</span></h1>
-  </header>
-  <form class="locked" id="unlock-form">
-    <h2>pAutofill is locked</h2>
-    <p id="unlock-who">Enter your Papamo password to see your codes.</p>
-    <label>Papamo password<input id="unlock-password" type="password" autocomplete="current-password" required autofocus></label>
-    <p id="unlock-error" role="alert"></p>
-    <button class="primary" id="unlock">Unlock <span aria-hidden="true">→</span></button>
-    <button type="button" class="quiet" id="sign-in-again">Sign in again with your recovery words</button>
-  </form>
+  <main class="alone">
+    <img class="logo" src="icon.png" alt="pAutofill">
+    <form id="sign-in" hidden>
+      <input id="username" autocomplete="username" placeholder="Papamo username" aria-label="Papamo username" required>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+      <p class="error" id="sign-in-error" role="alert"></p>
+      <button class="primary" id="sign-in-button">Sign in</button>
+      <button type="button" class="ghost" id="own-server">Use my own server</button>
+    </form>
+    <form id="unlock" hidden>
+      <input id="unlock-password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+      <p class="error" id="unlock-error" role="alert"></p>
+      <button class="primary" id="unlock-button">Unlock</button>
+      <button type="button" class="ghost" id="log-out">Log out</button>
+    </form>
+    <form id="recovery" hidden>
+      <p class="note">Your recovery kit unlocks the codes texted to you. It is asked once.</p>
+      <input id="words" type="password" autocomplete="off" placeholder="Your 12 recovery words" aria-label="Your 12 recovery words" required>
+      <p class="error" id="recovery-error" role="alert"></p>
+      <button class="primary" id="recovery-button">Continue</button>
+      <button type="button" class="ghost" id="skip">Skip, I have not connected a phone</button>
+    </form>
+  </main>
+  <footer>
+    <a href="https://www.papamo.dev/privacy" target="_blank" rel="noreferrer">Privacy policy</a>
+    <a href="https://www.papamo.dev/terms" target="_blank" rel="noreferrer">Terms</a>
+  </footer>
   <script src="lock.js"></script><script src="lock-page.js"></script>
 </body>
 </html>

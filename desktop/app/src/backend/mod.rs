@@ -273,6 +273,9 @@ pub struct Settings {
     /// Off unless turned on.
     #[serde(default)]
     pub quick_unlock: bool,
+    /// The Papamo username last signed in with, to fill in the sign-in page.
+    #[serde(default)]
+    pub last_username: Option<String>,
 }
 
 const fn yes() -> bool {
@@ -290,6 +293,7 @@ impl Default for Settings {
             login_applied: false,
             menu_bar: true,
             quick_unlock: false,
+            last_username: None,
         }
     }
 }
@@ -969,7 +973,11 @@ impl Backend {
                     if let Some(key) = &key {
                         let _ = backend.unlock_with_key(key.as_str());
                     }
-                    shared.with(lock::unlock);
+                    shared.with(|s| {
+                        lock::unlock(s);
+                        s.settings.last_username = Some(grant.username.clone());
+                    });
+                    shared.save(&[Item::Settings]);
                 }
                 Err(why) => shared.with(|s| s.errors.sign_in = Some(why)),
             }
@@ -1487,6 +1495,7 @@ mod tests {
                 login_applied: true,
                 menu_bar: false,
                 quick_unlock: true,
+                last_username: None,
             }
         );
         assert_eq!(again.codes("net.example.app", now_ms()).recent.len(), 1);
