@@ -226,6 +226,16 @@ impl Ask {
             _ => Self::Settings,
         }
     }
+    /// Opening at login starts quietly in the menu bar. On the Mac the system opens login
+    /// items with no arguments, so only the launch itself tells; this must run while the
+    /// app is finishing its launch.
+    fn at_launch(self) -> Self {
+        #[cfg(target_os = "macos")]
+        if self == Self::Settings && platform::launched_at_login() {
+            return Self::Nothing;
+        }
+        self
+    }
     fn word(self) -> &'static str {
         match self {
             Self::Settings => "settings",
@@ -309,11 +319,6 @@ fn main() {
         return;
     }
     let _ = std::fs::remove_file(request_file());
-    // An update downloaded earlier and not yet installed goes in now; the installer opens the
-    // new version, asked for Settings if this launch was.
-    if update::install_waiting(ask == Ask::Settings) {
-        return;
-    }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         // pAutofill keeps running with no window open; off the Mac the toolkit would quit
@@ -323,6 +328,13 @@ fn main() {
             gpui_kit::init(cx);
             // No Dock icon while there is no window; Settings brings one while it is open.
             cx.set_activation_policy(ActivationPolicy::Accessory);
+            let ask = ask.at_launch();
+            // An update downloaded earlier and not yet installed goes in now; the installer
+            // opens the new version, asked for Settings if this launch was.
+            if update::install_waiting(ask == Ask::Settings) {
+                cx.quit();
+                return;
+            }
             cx.on_window_closed(|cx, _| ui::settings::closed(cx))
                 .detach();
 

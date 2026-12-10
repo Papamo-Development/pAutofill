@@ -415,6 +415,40 @@ pub fn opens_at_login() -> Option<bool> {
     Some(matches!(status, 1 | 2))
 }
 
+/// Whether the system opened pAutofill as a login item. Login items open with no arguments,
+/// so this reads the launch's Apple event instead. Only answers while the app is finishing
+/// its launch.
+pub fn launched_at_login() -> bool {
+    use objc2::{msg_send, rc::Retained, runtime::AnyClass, runtime::AnyObject};
+    let code = |four: &[u8; 4]| u32::from_be_bytes(*four);
+    let Some(class) = AnyClass::get(c"NSAppleEventManager") else {
+        return false;
+    };
+    // SAFETY: `sharedAppleEventManager` returns the shared manager, `currentAppleEvent` the
+    // event being handled or nil, `eventID` and `enumCodeValue` are four-character codes and
+    // `paramDescriptorForKeyword:` returns a descriptor or nil.
+    unsafe {
+        let manager: Option<Retained<AnyObject>> = msg_send![class, sharedAppleEventManager];
+        let Some(manager) = manager else {
+            return false;
+        };
+        let event: Option<Retained<AnyObject>> = msg_send![&*manager, currentAppleEvent];
+        let Some(event) = event else {
+            return false;
+        };
+        let id: u32 = msg_send![&*event, eventID];
+        if id != code(b"oapp") {
+            return false;
+        }
+        let property: Option<Retained<AnyObject>> =
+            msg_send![&*event, paramDescriptorForKeyword: code(b"prdt")];
+        property.is_some_and(|property| {
+            let value: u32 = msg_send![&*property, enumCodeValue];
+            value == code(b"lgit")
+        })
+    }
+}
+
 /// Adds pAutofill to the login items, or takes it out.
 pub fn set_open_at_login(on: bool) -> Result<(), String> {
     use objc2::{msg_send, runtime::AnyObject};
