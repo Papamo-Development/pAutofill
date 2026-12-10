@@ -281,7 +281,7 @@ pub fn show(cx: &mut App) {
                     editing: None,
                     removing: false,
                     rename: field("Title", false, cx),
-                    words: field("Your 12 recovery words", true, cx),
+                    words: field("Your 12 recovery words", false, cx),
                     username,
                     password,
                     unlock_password,
