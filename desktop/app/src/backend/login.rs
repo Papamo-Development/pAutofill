@@ -148,19 +148,16 @@ impl Grant {
                 super::is_lower_hex(&self.autofill.token, 64),
                 "the pAutofill session",
             ),
-            (
-                super::is_lower_hex(&self.sms.token, 64),
-                "the pVault session",
-            ),
+            (super::is_lower_hex(&self.sms.token, 64), "the pSMS session"),
             (https_url(&self.autofill.server), "the pAutofill server"),
-            (https_url(&self.sms.server), "the pVault server"),
+            (https_url(&self.sms.server), "the pSMS server"),
             (
                 self.autofill.expires > now_ms,
                 "the pAutofill session's expiry",
             ),
             (
                 self.sms.expires.is_none_or(|t| t > now_ms),
-                "the pVault session's expiry",
+                "the pSMS session's expiry",
             ),
         ];
         checks.into_iter().find(|(ok, _)| !ok).map(|(_, what)| what)

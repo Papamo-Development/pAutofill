@@ -94,7 +94,7 @@ const authVault = (() => {
     const {pair,autofillAccount:a}=await api.storage.session.get(["pair","autofillAccount"]);
     if(a && a.expires>Date.now()){
       if(!pair?.personalKit || pair.subject!==a.subject || pair.server!=="https://na.sms.papamo.dev/free/v1" || pair.key?.length!==32)
-        return "Connect this account’s pVault inbox and unlock its recovery kit in setup.";
+        return "Connect this account’s pSMS inbox and unlock its recovery kit in setup.";
       return {owner:a.subject,salt:a.subject,pairKey:pair.key,url:endpoint,token:a.token,
         same:latest=>latest.autofillAccount?.token===a.token && latest.pair?.key===pair.key && latest.pair?.subject===a.subject,
         plan:limit=>limit===5 || limit===5000, over:authenticator.limitMessage};
@@ -103,8 +103,8 @@ const authVault = (() => {
       return {owner:"local",salt:selfHostedSalt,pairKey:pair.key,url:selfHostedEndpoint(pair.server),token:pair.token,selfHosted:true,
         same:latest=>!latest.autofillAccount && latest.pair?.token===pair.token && latest.pair?.key===pair.key && latest.pair?.server===pair.server,
         plan:limit=>Number.isSafeInteger(limit) && limit>0,
-        over:limit=>"Your pVault server holds up to "+limit.toLocaleString("en-US")+" authenticators. Remove one before adding more."};
-    return "Sign in to Papamo, or connect your own pVault server, to sync.";
+        over:limit=>"Your pSMS server holds up to "+limit.toLocaleString("en-US")+" authenticators. Remove one before adding more."};
+    return "Sign in to Papamo, or connect your own pSMS server, to sync.";
   }
   // A signed-in Papamo account always syncs, and so does a connected self-hosted pVault.
   async function synchronize(){
@@ -118,8 +118,8 @@ const authVault = (() => {
       const base=await authenticator.baseline(to.owner);
       for(let attempt=0;attempt<3;attempt++){
         const response=await request();
-        if(to.selfHosted && response.status===404)return "Update your pVault server to sync authenticators.";
-        if(to.selfHosted && response.status===401)return "Your pVault browser token was refused. Reconnect your server.";
+        if(to.selfHosted && response.status===404)return "Update your pSMS server to sync authenticators.";
+        if(to.selfHosted && response.status===401)return "Your pSMS browser token was refused. Reconnect your server.";
         if(response.status===403)return "Sync is unavailable for this account on the connected server.";
         if(response.status===401)return "Sign in again to sync.";
         if(!response.ok)throw Error();

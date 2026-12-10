@@ -1204,7 +1204,7 @@ impl Backend {
             return Err("Enter an HTTPS server address, or HTTP on 127.0.0.1.".to_owned());
         }
         if !is_lower_hex(&pair.token, 64) {
-            return Err("Enter the 64-character browser token from pVault.".to_owned());
+            return Err("Enter the 64-character browser token from pSMS.".to_owned());
         }
         if !valid_pair(&pair) {
             return Err("Enter the 32-character archive key.".to_owned());

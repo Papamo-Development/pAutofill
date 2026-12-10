@@ -344,9 +344,7 @@ pub fn self_hosted_limit_message(limit: usize) -> String {
         }
         grouped.push(c);
     }
-    format!(
-        "Your pVault server holds up to {grouped} authenticators. Remove one before adding more."
-    )
+    format!("Your pSMS server holds up to {grouped} authenticators. Remove one before adding more.")
 }
 
 /// A self-hosted pVault answers 404 before it has a vault, and 401 to a refused browser token.
@@ -461,7 +459,7 @@ mod tests {
         );
         assert_eq!(
             self_hosted_limit_message(50_000),
-            "Your pVault server holds up to 50,000 authenticators. Remove one before adding more."
+            "Your pSMS server holds up to 50,000 authenticators. Remove one before adding more."
         );
         assert!(self_hosted_limit_message(7).contains(" 7 "));
     }

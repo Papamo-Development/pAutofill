@@ -103,7 +103,7 @@ async function advance(autoConnect=false) {
     step("sms");
     const access={origins:[site+"/*","https://na.sms.papamo.dev/*"]};
     if(autoConnect && await api.permissions.contains(access)){
-      status("Checking your pVault inbox…");
+      status("Checking your pSMS inbox…");
       if(!await api.runtime.sendMessage({type:"psms:signin",quiet:true}).catch(()=>false))
         status("Choose Connect inbox to continue.");
     }
@@ -127,7 +127,7 @@ el("login-form").onsubmit=async event=>{
     status("Signing in…");
     const grant=await pautofillLock.signIn(el("login-username").value,el("login-password").value,el("login-words").value);
     el("login-password").value=el("login-words").value="";
-    el("signin-intro").textContent="Use the account you use for pVault. Your email alias follows this account across browsers.";
+    el("signin-intro").textContent="Use the account you use for pSMS. Your email alias follows this account across browsers.";
     status("");await adopt(grant);
   }catch(error){status(error.message);}
   finally{exchanging=false;el("login").disabled=false;}
@@ -136,14 +136,14 @@ el("sms-connect").onclick=async()=>{
   try {
     if(!await api.permissions.request({origins:[site+"/*","https://na.sms.papamo.dev/*"]}))return;
     if(!await api.runtime.sendMessage({type:"psms:signin"}))throw Error();
-    status("Approve or unlock your pVault inbox when prompted.");
-  }catch{status("Could not connect pVault. Try again.");}
+    status("Approve or unlock your pSMS inbox when prompted.");
+  }catch{status("Could not connect pSMS. Try again.");}
 };
 api.storage.onChanged.addListener((changes,area)=>{
   if(area!=="session")return;
   if(changes.autofillAccount && !changes.autofillAccount.newValue){clearAccount();return;}
   if(changes.pair && account){
-    if(changes.pair.newValue?.subject!==account.subject){stop();step("sms");status("Connect the pVault inbox for your signed-in account.");}
+    if(changes.pair.newValue?.subject!==account.subject){stop();step("sms");status("Connect the pSMS inbox for your signed-in account.");}
     else void advance();
   }
 });
@@ -214,7 +214,7 @@ async function listen(addInbox=false){
   }catch{if(!controller.signal.aborted){stop();step(!addingInbox && hasVerifiedEmail()?"done":"email");el("retry").hidden=false;status("Disconnected. Reconnect before requesting another code.");}}
 }
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if(!sender.tab && sender.id===api.runtime.id && msg?.type==="setup:sms-mismatch")status("The inbox belongs to a different account. Sign in to pVault with the same Papamo account and retry.");
+  if(!sender.tab && sender.id===api.runtime.id && msg?.type==="setup:sms-mismatch")status("The inbox belongs to a different account. Sign in to pSMS with the same Papamo account and retry.");
   if(sender.tab || sender.id!==api.runtime.id || !code || code.expires<=Date.now())return false;
   // The worker keeps the code to itself; pages get only the offer until it is clicked.
   if(msg?.type==="email:read")reply({offer:code.id,expires:code.expires,code:code.value});

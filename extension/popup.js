@@ -61,7 +61,7 @@ function show(pair){
   el("server").value=customServer;
 }
 el("mode").onclick=()=>{if(alone){location.replace("lock.html");return}custom=false;status("");show(null)};
-el("self").onclick=()=>{custom=true;status("Enter the address and Browser autofill token from pVault Settings, and your recovery words.");show(null)};
+el("self").onclick=()=>{custom=true;status("Enter the address and Browser autofill token from pSMS Settings, and your recovery words.");show(null)};
 let currentTab;
 let blockedSites=[];
 let everywhere=false;
@@ -93,7 +93,7 @@ async function detect(){
     if((await r.json()).service==="psms")el("here").hidden=false;
   }catch{}
   const {localAsk}=await api.storage.session.get("localAsk");
-  status(localAsk?.state==="waiting"?"Waiting for you to click Allow in pVault…":"");
+  status(localAsk?.state==="waiting"?"Waiting for you to click Allow in pSMS…":"");
 }
 const customKey=input=>pautofillLock.recoveryKey(input);
 el("connect").onclick=async()=>{
@@ -129,7 +129,7 @@ el("enable").onclick=async()=>{
   }catch{status("Could not change this site. Try again.")}
 };
 el("mode").disabled=el("server").disabled=el("connect").disabled=el("enable").disabled=true;
-detect().catch(()=>status("Open Settings in pVault to connect.")).finally(()=>{
+detect().catch(()=>status("Open Settings in pSMS to connect.")).finally(()=>{
   el("mode").disabled=el("server").disabled=el("connect").disabled=el("enable").disabled=false;
 });
 
@@ -138,16 +138,16 @@ el("local").onclick=async()=>{
     // The app may hand over a papamo.dev inbox, so ask for it now while there's a click.
     await api.permissions.request({origins:["https://na.sms.papamo.dev/*"]}).catch(()=>false);
     if(!await api.runtime.sendMessage({type:"psms:local-connect"}))throw Error();
-    status("Click Allow in pVault to finish.");
-  }catch{status("Could not reach pVault on this computer. Open it and try again.")}
+    status("Click Allow in pSMS to finish.");
+  }catch{status("Could not reach pSMS on this computer. Open it and try again.")}
 };
 // Connected (or refused) while the popup is open: show it straight away.
 api.storage.onChanged.addListener(async(changes,area)=>{
   if(area!=="session")return;
   if(changes.pair?.newValue){show(changes.pair.newValue);status("Connected.")}
   const ask=changes.localAsk?.newValue;
-  if(ask?.state==="denied")status("pVault didn't allow it. Choose Connect again to retry.");
-  if(ask?.state==="expired")status("No answer from pVault. Choose Connect again.");
+  if(ask?.state==="denied")status("pSMS didn't allow it. Choose Connect again to retry.");
+  if(ask?.state==="expired")status("No answer from pSMS. Choose Connect again.");
 });
 
 el("email").onclick=async()=>{
@@ -631,7 +631,7 @@ async function showAuthenticator() {
   if(generation!==authRender)return;
   const list=el("auth-list");list.replaceChildren();list.hidden=false;
   el("auth-form").hidden=true;el("auth-add").hidden=!owner;
-  el("auth-status").textContent=owner?"":"Sign in with Papamo, or connect your own pVault server, to add authenticators.";
+  el("auth-status").textContent=owner?"":"Sign in with Papamo, or connect your own pSMS server, to add authenticators.";
   if(!owner)return;
   const entries=await authenticator.list(owner);
   if(generation!==authRender)return;

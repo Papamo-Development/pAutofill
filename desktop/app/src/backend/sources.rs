@@ -132,7 +132,7 @@ async fn sms_loop(shared: Arc<Shared>) {
 fn sms_failure(error: SmsError) -> Failure {
     match error {
         SmsError::Status(401 | 403) => {
-            Failure::Stop("pVault no longer accepts this sign-in. Sign in again.".to_owned())
+            Failure::Stop("pSMS no longer accepts this sign-in. Sign in again.".to_owned())
         }
         SmsError::Status(402) => {
             Failure::Stop("One-time codes are not included in your pVault plan.".to_owned())

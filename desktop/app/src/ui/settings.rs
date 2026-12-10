@@ -1529,7 +1529,7 @@ impl Settings {
             .flex_col()
             .gap(px(4.))
             .child(note(
-                "From your pVault server: its API address, a Browser autofill token from its \
+                "From your pSMS server: its API address, a Browser autofill token from its \
                  Settings, and the recovery phrase or key from pairing.",
                 look,
             ))
