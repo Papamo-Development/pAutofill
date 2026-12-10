@@ -645,3 +645,44 @@ pub fn can_confirm_owner() -> bool {
         }
     })
 }
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+/// A picture of each display, to find a QR code on. macOS asks once for Screen Recording; until
+/// it is allowed the pictures would hold only the desktop, so this says how to allow it.
+pub fn capture_screens() -> Result<Vec<image::DynamicImage>, String> {
+    // SAFETY: both take nothing and only report or ask for the permission.
+    if !unsafe { CGPreflightScreenCaptureAccess() } {
+        unsafe { CGRequestScreenCaptureAccess() };
+        return Err(
+            "Allow pAutofill under System Settings → Privacy & Security → Screen & \
+                    System Audio Recording, then scan again."
+                .to_owned(),
+        );
+    }
+    let dir = std::env::temp_dir().join(format!("pautofill-scan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|_| "Could not take a picture of the screen.")?;
+    // One file per display, up to six; `-x` keeps it silent.
+    let files: Vec<_> = (0..6).map(|n| dir.join(format!("{n}.png"))).collect();
+    let taken = std::process::Command::new("/usr/sbin/screencapture")
+        .arg("-x")
+        .arg("-t")
+        .arg("png")
+        .args(&files)
+        .status();
+    let screens: Vec<_> = files
+        .iter()
+        .filter_map(|file| std::fs::read(file).ok())
+        .filter_map(|bytes| image::load_from_memory(&bytes).ok())
+        .collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    if taken.is_err() || screens.is_empty() {
+        return Err("Could not take a picture of the screen.".to_owned());
+    }
+    Ok(screens)
+}

@@ -23,7 +23,7 @@ const CHROME_STORE: &str =
     "https://chromewebstore.google.com/detail/psms-autofill/kfenemchnddldcdajamkllejlbekfphe";
 const FIREFOX_STORE: &str = "https://addons.mozilla.org/en-US/firefox/addon/pautofill/";
 const PLANS: &str = "https://www.papamo.dev/sms#plans";
-const GUIDE: &str = "https://www.papamo.dev/autofill";
+const GUIDE: &str = "https://www.papamo.dev/docs/autofill/setup";
 const TEXT_MESSAGES: &str = "https://www.papamo.dev/sms/inbox";
 
 /// The window's colours: the system's own, with the fills Windows 11 and macOS give a card.
@@ -125,6 +125,59 @@ enum Welcome {
     Skipped,
 }
 
+/// What the system says about Touch ID or Windows Hello, opening at login and typing. Asking
+/// is slow (each is a call into a system service), and Settings draws on every frame while it
+/// scrolls, so the answers are kept for two seconds.
+#[derive(Clone, Copy)]
+struct System {
+    quick_unlock: Option<&'static str>,
+    opens_at_login: Option<bool>,
+    can_type: bool,
+}
+
+thread_local! {
+    static SYSTEM: std::cell::Cell<Option<(std::time::Instant, System)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn system() -> System {
+    SYSTEM.with(|kept| {
+        if let Some((at, system)) = kept.get()
+            && at.elapsed() < Duration::from_secs(2)
+        {
+            return system;
+        }
+        let system = System {
+            quick_unlock: platform::quick_unlock(),
+            opens_at_login: platform::opens_at_login(),
+            can_type: platform::can_type(),
+        };
+        kept.set(Some((std::time::Instant::now(), system)));
+        system
+    })
+}
+
+/// Asks the system again on the next draw, after changing what it reports.
+fn forget_system() {
+    SYSTEM.with(|kept| kept.set(None));
+}
+
+/// A file chooser is open: a second click must not open another.
+static PICKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Holds the one file chooser while it is open; dropping it lets the next one open.
+struct Picking;
+impl Picking {
+    fn start() -> Option<Self> {
+        (!PICKING.swap(true, std::sync::atomic::Ordering::Relaxed)).then_some(Self)
+    }
+}
+impl Drop for Picking {
+    fn drop(&mut self) {
+        PICKING.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 struct Open(Option<AnyWindowHandle>);
 impl Global for Open {}
 
@@ -156,6 +209,8 @@ pub struct Settings {
     asked_system: bool,
     /// Whether Touch ID or Windows Hello is asking right now: the lock page then waits on it.
     asking: bool,
+    /// Whether the screen is being scanned for a QR code.
+    scanning: bool,
     /// "Skip" on the recovery words page, for this window.
     recovery_skipped: bool,
     /// Whose name the lock page's password field shows.
@@ -327,6 +382,7 @@ pub fn show(cx: &mut App) {
                     said: HashMap::new(),
                     flash: None,
                     asking: false,
+                    scanning: false,
                     flash_redraw: None,
                     _tick: tick,
                 };
@@ -523,6 +579,11 @@ fn row(id: impl Into<ElementId>, look: Look) -> Stateful<Div> {
         .border_color(look.line)
         .bg(look.surface)
         .hover(move |style| style.bg(look.on))
+}
+
+/// A row lit by a copy: the colour stays under the pointer too, which would otherwise hide it.
+fn lit(row: Stateful<Div>, tint: Hsla) -> Stateful<Div> {
+    row.bg(tint).hover(move |style| style.bg(tint))
 }
 
 /// Key caps in the window's colours.
@@ -730,27 +791,31 @@ impl Settings {
         match items.iter().find(|item| item.id == id) {
             Some(item) if item.left() > 0. => {
                 cx.write_to_clipboard(ClipboardItem::new_string(item.code.to_string()));
-                // The row lights up and fades back instead of a message saying so.
                 self.said.remove(area);
-                self.flash = Some((id.to_owned(), std::time::Instant::now()));
-                self.flash_redraw = Some(cx.spawn(async move |this, cx| {
-                    for _ in 0..30 {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(16))
-                            .await;
-                        if this.update(cx, |_, cx| cx.notify()).is_err() {
-                            return;
-                        }
-                    }
-                    let _ = this.update(cx, |this, cx| {
-                        this.flash = None;
-                        cx.notify();
-                    });
-                }));
-                cx.notify();
+                self.flash_row(id, cx);
             }
             _ => self.say(area, "That code has run out.", cx),
         }
+    }
+
+    /// Lights up the row `id` and fades it back, to show something was copied from it.
+    fn flash_row(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.flash = Some((id.to_owned(), std::time::Instant::now()));
+        self.flash_redraw = Some(cx.spawn(async move |this, cx| {
+            for _ in 0..30 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.flash = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn add_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -788,6 +853,9 @@ impl Settings {
     /// fills in the form, several are added straight away. Otherwise, from Import QR, what was
     /// found is listed to choose from.
     fn import_files(from_key: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(picking) = Picking::start() else {
+            return;
+        };
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -795,7 +863,9 @@ impl Settings {
             prompt: Some("Import".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let chosen = chosen.await;
+            drop(picking);
+            let Ok(Ok(Some(paths))) = chosen else {
                 return;
             };
             let found = cx
@@ -837,6 +907,37 @@ impl Settings {
                     }
                 }
                 Ok(found) => this.show_found(found, window, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Looks for an authenticator QR code on the screen, as the extension scans a page. The
+    /// window steps aside for the picture, so the code can be behind it.
+    fn scan_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
+        self.said.remove("authenticator");
+        window.minimize_window();
+        cx.spawn_in(window, async move |this, cx| {
+            // Time for the window to get out of the way.
+            cx.background_executor()
+                .timer(Duration::from_millis(450))
+                .await;
+            let found = cx
+                .background_spawn(async move {
+                    platform::capture_screens().and_then(crate::import::scan)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.scanning = false;
+                window.activate_window();
+                match found {
+                    Ok(found) => this.show_found(found, window, cx),
+                    Err(why) => this.say("authenticator", why, cx),
+                }
             });
         })
         .detach();
@@ -956,6 +1057,9 @@ impl Settings {
 
     /// Asks for the recovery kit PDF and unlocks with it.
     fn unlock_with_kit(cx: &mut Context<Self>) {
+        let Some(picking) = Picking::start() else {
+            return;
+        };
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -963,7 +1067,9 @@ impl Settings {
             prompt: Some("Unlock".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let chosen = chosen.await;
+            drop(picking);
+            let Ok(Ok(Some(paths))) = chosen else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
@@ -1050,7 +1156,7 @@ impl Settings {
     ) -> Div {
         use crate::backend::UnlockWith;
         let look = look(cx);
-        let quick_name = platform::quick_unlock();
+        let quick_name = system().quick_unlock;
         let system = matches!(state.unlock_with, UnlockWith::System);
         // Offer Touch ID or Windows Hello once as the window comes forward, never out of the
         // blue while it sits behind other windows.
@@ -1097,7 +1203,7 @@ impl Settings {
                     });
                 }
                 body = body
-                    .child(Input::new(&self.unlock_password))
+                    .child(Input::new(&self.unlock_password).disabled(state.unlocking))
                     .children(state.errors.unlock.clone().map(|why| problem(why, look)))
                     .child(
                         Button::new("unlock")
@@ -1219,7 +1325,7 @@ impl Settings {
                 let id = item.id.clone();
                 list = list.child(
                     row(SharedString::from(format!("code-{}", item.id)), look)
-                        .when_some(self.flash_tint(&item.id, look), Styled::bg)
+                        .when_some(self.flash_tint(&item.id, look), lit)
                         .cursor_pointer()
                         .on_click({
                             let id = item.id.clone();
@@ -1274,8 +1380,17 @@ impl Settings {
                         .icon(Icon::empty().path("icons/plus.svg"))
                         .tooltip("Add an authenticator")
                         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                            let (create, import) = (this.clone(), this.clone());
+                            let (create, import, scan) = (this.clone(), this.clone(), this.clone());
                             menu.item(
+                                PopupMenuItem::new("Scan screen")
+                                    .icon(Icon::empty().path("icons/monitor-dot.svg"))
+                                    .on_click(move |_, window, cx| {
+                                        let _ = scan.update(cx, |this, cx| {
+                                            this.scan_screen(window, cx);
+                                        });
+                                    }),
+                            )
+                            .item(
                                 PopupMenuItem::new("Create")
                                     .icon(Icon::empty().path("icons/pencil.svg"))
                                     .on_click(move |_, window, cx| {
@@ -1398,7 +1513,7 @@ impl Settings {
             };
             page = page.child(
                 row(SharedString::from(format!("entry-{}", item.id)), look)
-                    .when_some(self.flash_tint(&item.id, look), Styled::bg)
+                    .when_some(self.flash_tint(&item.id, look), lit)
                     .child(badge(item, look))
                     .child(
                         div()
@@ -1527,8 +1642,8 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .child(Input::new(&self.username))
-            .child(Input::new(&self.password))
+            .child(Input::new(&self.username).disabled(state.signing_in))
+            .child(Input::new(&self.password).disabled(state.signing_in))
             .children(error.map(|why| problem(why, look)))
             .child(
                 Button::new("sign-in")
@@ -1667,7 +1782,7 @@ impl Settings {
     }
 
     fn settings_tab(&self, look: Look, cx: &mut Context<Self>) -> Div {
-        let can_type = platform::can_type();
+        let can_type = system().can_type;
         let state = service(cx)
             .map(|backend| backend.snapshot())
             .unwrap_or_default();
@@ -1702,6 +1817,10 @@ impl Settings {
                 EmailState::Connecting => "Connecting".to_owned(),
                 EmailState::Listening { address } => format!("Codes sent to {address}"),
             };
+            let alias = match &state.email {
+                EmailState::Listening { address } => Some(address.clone()),
+                _ => None,
+            };
             page = page
                 .child(
                     choice(
@@ -1715,6 +1834,14 @@ impl Settings {
                 )
                 .child(
                     row("email", look)
+                        .when_some(self.flash_tint("email", look), lit)
+                        .when_some(alias.clone(), |row, alias| {
+                            row.cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(alias.clone()));
+                                    this.flash_row("email", cx);
+                                }))
+                        })
                         .gap(px(14.))
                         .px(px(14.))
                         .py(px(10.))
@@ -1733,7 +1860,15 @@ impl Settings {
                                 .child(div().child("Email"))
                                 // The alias is long: two lines at most, cut short after that.
                                 .child(note(email, look).line_clamp(2).text_ellipsis()),
-                        ),
+                        )
+                        .when(alias.is_some(), |row| {
+                            row.child(
+                                svg()
+                                    .path("icons/copy.svg")
+                                    .size(px(15.))
+                                    .text_color(look.muted),
+                            )
+                        }),
                 );
         }
         let problems = [
@@ -1937,7 +2072,7 @@ impl Settings {
                         div()
                             .flex_1()
                             .text_color(look.danger)
-                            .child("Log out of Papamo"),
+                            .child("Log out of pVault"),
                     )
                     .on_click(cx.listener(|_, _, window, cx| Self::confirm_sign_out(window, cx))),
             )
@@ -1951,7 +2086,7 @@ impl Settings {
             let this = this.clone();
             alert
                 .confirm()
-                .title("Log out of Papamo?")
+                .title("Log out of pVault?")
                 .description(
                     "pAutofill forgets your account and recovery kit on this computer. To get \
                      your text message and email codes back, sign in again with your password \
@@ -2031,7 +2166,7 @@ impl Settings {
             });
 
         let settings = service(cx).map(|backend| backend.settings());
-        let available = platform::opens_at_login();
+        let available = system().opens_at_login;
         let at_login = available
             .or_else(|| settings.as_ref().map(|s| s.open_at_login))
             .unwrap_or(true);
@@ -2053,6 +2188,7 @@ impl Settings {
                 .disabled(available.is_none())
                 .on_click(cx.listener(|this, on: &bool, _, cx| {
                     this.login_problem = platform::set_open_at_login(*on).err();
+                    forget_system();
                     if this.login_problem.is_none()
                         && let Some(backend) = service(cx)
                     {
@@ -2095,7 +2231,7 @@ impl Settings {
         let password = snapshot
             .as_ref()
             .is_some_and(|s| matches!(s.unlock_with, crate::backend::UnlockWith::Password { .. }));
-        let quick = platform::quick_unlock().filter(|_| password).map(|name| {
+        let quick = system().quick_unlock.filter(|_| password).map(|name| {
             switch_row(
                 "quick-unlock",
                 "icons/fingerprint-pattern.svg",
@@ -2119,11 +2255,14 @@ impl Settings {
             Some("pAutofill also locks after 10 minutes unused, and with your computer".into()),
             look,
         )
-        .on_click(|_, _, cx| {
+        .on_click(cx.listener(|this, _, _, cx| {
+            // Locked by hand: no Touch ID or Windows Hello prompt straight away. It is
+            // offered when pAutofill is opened again, or with the button on the lock page.
+            this.asked_system = true;
             if let Some(backend) = service(cx) {
                 backend.lock_now();
             }
-        });
+        }));
 
         div()
             .flex()

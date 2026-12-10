@@ -670,3 +670,87 @@ pub fn confirm_owner(reason: &str, _quick: bool) -> futures_channel::oneshot::Re
     });
     rx
 }
+
+/// A picture of the whole desktop, every display, to find a QR code on.
+pub fn capture_screens() -> Result<Vec<image::DynamicImage>, String> {
+    use windows::Win32::{
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
+            CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
+            ReleaseDC, SRCCOPY, SelectObject,
+        },
+        UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+            SM_YVIRTUALSCREEN,
+        },
+    };
+    const FAILED: &str = "Could not take a picture of the screen.";
+    // SAFETY: plain GDI calls on handles made and released here; the buffer is sized for the
+    // 32-bit rows GetDIBits writes.
+    unsafe {
+        let (x, y) = (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+        );
+        let (width, height) = (
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        );
+        if width <= 0 || height <= 0 {
+            return Err(FAILED.to_owned());
+        }
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, width, height);
+        let old = SelectObject(memory, bitmap.into());
+        let copied = BitBlt(
+            memory,
+            0,
+            0,
+            width,
+            height,
+            Some(screen),
+            x,
+            y,
+            SRCCOPY | CAPTUREBLT,
+        );
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                // Negative: rows from the top down.
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        let rows = GetDIBits(
+            memory,
+            bitmap,
+            0,
+            height as u32,
+            Some(pixels.as_mut_ptr().cast()),
+            &raw mut info,
+            DIB_RGB_COLORS,
+        );
+        SelectObject(memory, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(memory);
+        ReleaseDC(None, screen);
+        if copied.is_err() || rows == 0 {
+            return Err(FAILED.to_owned());
+        }
+        // Blue, green, red, unused: put red first and make every pixel opaque.
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        image::RgbaImage::from_raw(width as u32, height as u32, pixels)
+            .map(|picture| vec![image::DynamicImage::ImageRgba8(picture)])
+            .ok_or_else(|| FAILED.to_owned())
+    }
+}

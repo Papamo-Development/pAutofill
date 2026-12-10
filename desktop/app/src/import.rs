@@ -50,26 +50,71 @@ pub fn read(paths: &[impl AsRef<Path>]) -> Result<Found, String> {
             }
             _ => qr_texts(&std::fs::read(path).map_err(|_| UNREADABLE.to_owned())?)?,
         };
-        for input in inputs {
-            let Imported {
-                entries,
-                skipped,
-                part,
-            } = import::import(&input, "Authenticator").map_err(|e| match e {
-                TotpError::Input(message) => message.to_owned(),
-                TotpError::Malformed => UNREADABLE.to_owned(),
-            })?;
-            found.entries.extend(entries);
-            found.skipped += skipped;
-            if let Some((part, total)) = part.filter(|&(_, total)| total > 1) {
-                found.parts.push(format!("{part}/{total}"));
-            }
-        }
+        add_inputs(&mut found, inputs)?;
     }
     if found.entries.is_empty() {
         return Err(NOTHING.to_owned());
     }
     Ok(found)
+}
+
+/// Reads the QR codes on screen, from a picture of each display. Fails with the message to show
+/// when there is none, or none holds an authenticator.
+pub fn scan(screens: Vec<image::DynamicImage>) -> Result<Found, String> {
+    let mut texts = Vec::new();
+    let read = |picture: &image::DynamicImage| -> Vec<String> {
+        rqrr::PreparedImage::prepare(picture.to_luma8())
+            .detect_grids()
+            .into_iter()
+            .filter_map(|grid| grid.decode().ok().map(|(_, text)| text))
+            .collect()
+    };
+    for screen in screens {
+        // At full size first: shrinking blurs the small squares of a code on a busy screen.
+        // A code drawn very large reads better at half size, so that is tried next.
+        let mut found = read(&screen);
+        if found.is_empty() && screen.width().max(screen.height()) > 1600 {
+            found = read(&screen.resize(
+                screen.width() / 2,
+                screen.height() / 2,
+                image::imageops::FilterType::Triangle,
+            ));
+        }
+        texts.extend(found);
+    }
+    if texts.is_empty() {
+        return Err(NO_QR_ON_SCREEN.to_owned());
+    }
+    let mut found = Found::default();
+    add_inputs(&mut found, texts)?;
+    if found.entries.is_empty() {
+        return Err(NOTHING.to_owned());
+    }
+    Ok(found)
+}
+
+const NO_QR_ON_SCREEN: &str =
+    "No QR code on the screen. Show the whole setup QR code, then scan again.";
+
+/// Adds what each text holds: a setup link, a transfer or a backup.
+fn add_inputs(found: &mut Found, inputs: Vec<String>) -> Result<(), String> {
+    for input in inputs {
+        let Imported {
+            entries,
+            skipped,
+            part,
+        } = import::import(&input, "Authenticator").map_err(|e| match e {
+            TotpError::Input(message) => message.to_owned(),
+            TotpError::Malformed => UNREADABLE.to_owned(),
+        })?;
+        found.entries.extend(entries);
+        found.skipped += skipped;
+        if let Some((part, total)) = part.filter(|&(_, total)| total > 1) {
+            found.parts.push(format!("{part}/{total}"));
+        }
+    }
+
+    Ok(())
 }
 
 /// The text of every QR code in an image, scaled down to 1,600 pixels as the extension does.
@@ -127,5 +172,25 @@ mod tests {
         assert_eq!(found.entries[0].name, "Shop:me");
         assert_eq!(read(&[dir.join("a.1pux")]).unwrap_err(), UNREADABLE);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finds_a_qr_code_anywhere_on_a_screen() {
+        let link = "otpauth://totp/Shop:me?secret=JBSWY3DPEHPK3PXP";
+        let code = qrcode::QrCode::new(link)
+            .unwrap()
+            .render::<image::Luma<u8>>()
+            .module_dimensions(4, 4)
+            .build();
+        // A wide light screen with the code off to one side, as in a browser window.
+        let mut screen = image::GrayImage::from_pixel(3456, 2234, image::Luma([235]));
+        image::imageops::overlay(&mut screen, &code, 2600, 1200);
+        let found = scan(vec![image::DynamicImage::ImageLuma8(screen)]).unwrap();
+        assert_eq!(found.entries[0].name, "Shop:me");
+        let blank = image::GrayImage::from_pixel(800, 600, image::Luma([255]));
+        assert_eq!(
+            scan(vec![image::DynamicImage::ImageLuma8(blank)]).unwrap_err(),
+            NO_QR_ON_SCREEN
+        );
     }
 }
