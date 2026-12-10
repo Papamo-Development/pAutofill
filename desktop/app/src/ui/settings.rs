@@ -1503,6 +1503,7 @@ impl Settings {
                 Button::new("recovery-pdf")
                     .w_full()
                     .h(px(34.))
+                    .icon(Icon::empty().path("icons/upload.svg"))
                     .label("Choose recovery kit PDF")
                     .on_click(cx.listener(|_, _, _, cx| Self::unlock_with_kit(cx))),
             )

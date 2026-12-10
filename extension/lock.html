@@ -15,6 +15,8 @@
     .ghost { width:100%; padding:9px; border:0; border-radius:8px; background:transparent; font-weight:600; }
     .ghost:hover { background:var(--hover); }
     .outline { width:100%; padding:9px; border:1px solid var(--line); border-radius:8px; background:transparent; font-weight:600; }
+    .outline { display:flex; align-items:center; justify-content:center; gap:8px; }
+    .outline .icon { width:16px; height:16px; }
     .outline:hover { background:var(--hover); }
     .note { color:var(--muted); font-size:13px; }
     .error { color:#b3261e; font-size:12px; }
@@ -46,7 +48,7 @@
       <input id="words" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Your 12 recovery words" aria-label="Your 12 recovery words" required>
       <p class="error" id="recovery-error" role="alert"></p>
       <button class="primary" id="recovery-button">Continue</button>
-      <button type="button" class="outline" id="kit">Choose recovery kit PDF</button>
+      <button type="button" class="outline" id="kit"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#upload"></use></svg>Choose recovery kit PDF</button>
       <input id="kit-file" type="file" accept="application/pdf,.pdf,.txt" hidden>
       <button type="button" class="ghost" id="skip">Skip, I have not connected a phone</button>
     </form>
