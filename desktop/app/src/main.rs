@@ -50,21 +50,15 @@ impl Global for Service {}
 pub struct Shortcuts {
     manager: Option<GlobalHotKeyManager>,
     tab: HotKey,
-    /// The picker's shortcut as keyboards label it, or `None` when every one pAutofill
-    /// tries is held by another app.
-    picker: Option<&'static str>,
+    /// The picker's shortcut, or `None` when every one pAutofill tries is held by another app.
+    picker: Option<HotKey>,
 }
 impl Global for Shortcuts {}
 
 /// The shortcuts tried for the picker, in order, with their labels on the Mac and elsewhere.
 /// Only one app can hold a shortcut, and others ask for the same ones, so there are spares.
-const PICKER_SHORTCUTS: [(Modifiers, Code, &str, &str); 3] = [
-    (
-        Modifiers::CONTROL.union(Modifiers::ALT),
-        Code::Space,
-        "⌃ ⌥ Space",
-        "Ctrl + Alt + Space",
-    ),
+const PICKER_SHORTCUTS: [(Modifiers, Code); 3] = [
+    (Modifiers::CONTROL.union(Modifiers::ALT), Code::Space),
     // With the Windows key off the Mac: there Control and Shift with a letter belongs to the
     // app in front, a browser's tab search for one.
     (
@@ -74,8 +68,6 @@ const PICKER_SHORTCUTS: [(Modifiers, Code, &str, &str); 3] = [
             Modifiers::SUPER.union(Modifiers::SHIFT)
         },
         Code::KeyA,
-        "⌃ ⇧ A",
-        "Win + Shift + A",
     ),
     (
         if cfg!(target_os = "macos") {
@@ -84,16 +76,46 @@ const PICKER_SHORTCUTS: [(Modifiers, Code, &str, &str); 3] = [
             Modifiers::SUPER.union(Modifiers::ALT)
         },
         Code::KeyA,
-        "⌃ ⌥ A",
-        "Win + Alt + A",
     ),
 ];
 
 impl Shortcuts {
-    /// The shortcut that opens the picker, if pAutofill got one.
-    pub fn picker(cx: &App) -> Option<&'static str> {
+    /// The keys of the shortcut that opens the picker, as keyboards label them, if pAutofill
+    /// got one.
+    pub fn picker(cx: &App) -> Option<Vec<String>> {
         cx.try_global::<Self>()
             .and_then(|shortcuts| shortcuts.picker)
+            .map(|hotkey| key_labels(hotkey.mods, hotkey.key))
+    }
+
+    /// Makes `mods` with `key` open the picker, and keeps it for next time. Refused when
+    /// another app holds it; the old shortcut then stays.
+    pub fn set_picker(mods: Modifiers, key: Code, cx: &mut App) -> Result<(), &'static str> {
+        let hotkey = HotKey::new(Some(mods), key);
+        let shortcuts = cx
+            .try_global::<Self>()
+            .ok_or("Shortcuts are unavailable here.")?;
+        if shortcuts.picker == Some(hotkey) {
+            return Ok(());
+        }
+        if hotkey.id() == shortcuts.tab.id() {
+            return Err("pAutofill already uses that key.");
+        }
+        let manager = shortcuts
+            .manager
+            .as_ref()
+            .ok_or("Shortcuts are unavailable here.")?;
+        manager
+            .register(hotkey)
+            .map_err(|_| "Another app uses that shortcut. Try another.")?;
+        if let Some(old) = shortcuts.picker {
+            let _ = manager.unregister(old);
+        }
+        cx.global_mut::<Self>().picker = Some(hotkey);
+        if let Some(service) = cx.try_global::<Service>() {
+            service.0.set_hotkey(&hotkey.into_string());
+        }
+        Ok(())
     }
     /// Takes Tab for pAutofill, or gives it back.
     pub fn hold_tab(hold: bool, cx: &App) {
@@ -109,6 +131,45 @@ impl Shortcuts {
             };
         }
     }
+}
+
+/// The keys of a shortcut as keyboards label them: the Mac's symbols there, words elsewhere.
+pub fn key_labels(mods: Modifiers, key: Code) -> Vec<String> {
+    let mac = cfg!(target_os = "macos");
+    let mut labels: Vec<String> = [
+        (Modifiers::CONTROL, "⌃", "Ctrl"),
+        (Modifiers::ALT, "⌥", "Alt"),
+        (Modifiers::SHIFT, "⇧", "Shift"),
+        (Modifiers::SUPER, "⌘", "Win"),
+    ]
+    .into_iter()
+    .filter(|(modifier, _, _)| mods.contains(*modifier))
+    .map(|(_, symbol, word)| (if mac { symbol } else { word }).to_owned())
+    .collect();
+    let name = format!("{key:?}");
+    let name = name
+        .strip_prefix("Key")
+        .or_else(|| name.strip_prefix("Digit"))
+        .or_else(|| name.strip_prefix("Arrow"))
+        .unwrap_or(&name);
+    labels.push(
+        match name {
+            "Minus" => "-",
+            "Equal" => "=",
+            "BracketLeft" => "[",
+            "BracketRight" => "]",
+            "Semicolon" => ";",
+            "Quote" => "'",
+            "Comma" => ",",
+            "Period" => ".",
+            "Slash" => "/",
+            "Backslash" => "\\",
+            "Backquote" => "`",
+            other => other,
+        }
+        .to_owned(),
+    );
+    labels
 }
 
 /// Where pAutofill keeps its plain files; secrets go to the system keychain.
@@ -211,9 +272,10 @@ fn install_tray(show: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Some(chosen) = choices.next().await {
             cx.update(|cx| match chosen {
-                platform::Chosen::Settings => ui::settings::show(cx),
+                platform::Chosen::Settings => ui::settings::show_settings(cx),
+                platform::Chosen::Open => ui::settings::show(cx),
                 platform::Chosen::CheckUpdates => {
-                    ui::settings::show(cx);
+                    ui::settings::show_settings(cx);
                     update::check_now(cx);
                 }
                 platform::Chosen::Quit => cx.quit(),
@@ -221,6 +283,13 @@ fn install_tray(show: bool, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Tells the icon's menu whether to offer Settings or Sign in.
+fn tray_account(cx: &App) {
+    if let Some(service) = cx.try_global::<Service>() {
+        platform::tray::signed_in(service.0.snapshot().account.is_some());
+    }
 }
 
 fn main() {
@@ -267,21 +336,27 @@ fn main() {
                             ui::mini::arrived(source, cx);
                         }
                         ui::settings::refresh(cx);
+                        tray_account(cx);
                     });
                 }
             })
             .detach();
 
             let manager = GlobalHotKeyManager::new().ok();
-            // The first shortcut no other app holds. With none, Settings still opens and
-            // says so.
+            // The shortcut chosen in Settings, else the first one no other app holds. With
+            // none, Settings still opens and says so.
+            let chosen = (settings.hotkey != backend::DEFAULT_HOTKEY)
+                .then(|| settings.hotkey.parse::<HotKey>().ok())
+                .flatten();
             let picker = manager.as_ref().and_then(|manager| {
-                PICKER_SHORTCUTS.into_iter().find_map(|(keys, key, mac, other)| {
-                    manager
-                        .register(HotKey::new(Some(keys), key))
-                        .ok()
-                        .map(|()| if cfg!(target_os = "macos") { mac } else { other })
-                })
+                chosen
+                    .into_iter()
+                    .chain(
+                        PICKER_SHORTCUTS
+                            .into_iter()
+                            .map(|(keys, key)| HotKey::new(Some(keys), key)),
+                    )
+                    .find(|hotkey| manager.register(*hotkey).is_ok())
             });
             let tab = HotKey::new(None, Code::Tab);
             cx.set_global(Shortcuts {
@@ -309,6 +384,7 @@ fn main() {
             })
             .detach();
             install_tray(settings.menu_bar, cx);
+            tray_account(cx);
             // Requests from later launches.
             cx.spawn(async move |cx| {
                 loop {

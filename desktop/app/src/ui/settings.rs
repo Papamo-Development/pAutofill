@@ -154,6 +154,8 @@ pub struct Settings {
     unlock_password: Entity<InputState>,
     /// Whether Touch ID or Windows Hello was offered for this lock, so it is asked only once.
     asked_system: bool,
+    /// Whether Touch ID or Windows Hello is asking right now: the lock page then waits on it.
+    asking: bool,
     /// "Skip" on the recovery words page, for this window.
     recovery_skipped: bool,
     /// Whose name the lock page's password field shows.
@@ -173,6 +175,10 @@ pub struct Settings {
     /// Why open at login could not be changed, if it could not.
     login_problem: Option<String>,
     said: HashMap<&'static str, String>,
+    /// The row whose code was just copied, and when: it lights up and fades back.
+    flash: Option<(String, std::time::Instant)>,
+    /// Redraws the fading row.
+    flash_redraw: Option<Task<()>>,
     /// Redraws the codes as they count down.
     _tick: Task<()>,
 }
@@ -180,6 +186,17 @@ pub struct Settings {
 fn service(cx: &App) -> Option<Backend> {
     cx.try_global::<crate::Service>()
         .map(|service| service.0.clone())
+}
+
+/// Opens the window on the Settings tab, or brings it forward and turns to that tab.
+pub fn show_settings(cx: &mut App) {
+    show(cx);
+    if let Some(view) = cx.try_global::<View>().and_then(|view| view.0.upgrade()) {
+        view.update(cx, |this, cx| {
+            this.tab = Tab::Settings;
+            cx.notify();
+        });
+    }
 }
 
 /// Opens the window, or brings it forward if it is already open.
@@ -308,6 +325,9 @@ pub fn show(cx: &mut App) {
                     },
                     login_problem: None,
                     said: HashMap::new(),
+                    flash: None,
+                    asking: false,
+                    flash_redraw: None,
                     _tick: tick,
                 };
                 // The sign-in page starts with the username last used.
@@ -505,6 +525,15 @@ fn row(id: impl Into<ElementId>, look: Look) -> Stateful<Div> {
         .hover(move |style| style.bg(look.on))
 }
 
+/// Key caps in the window's colours.
+fn caps(look: Look) -> super::shortcut::Caps {
+    super::shortcut::Caps {
+        ink: look.ink,
+        line: look.line,
+        face: look.on,
+    }
+}
+
 /// A round icon button on a row, shown only while the row is under the pointer.
 fn action(id: impl Into<ElementId>, icon: &'static str, look: Look) -> Stateful<Div> {
     div()
@@ -683,6 +712,14 @@ impl Settings {
         self.said.insert(area, said.into());
         cx.notify();
     }
+    /// The colour of a row whose code was just copied: the accent, fading back to the row's own
+    /// colour over 0.45 seconds.
+    fn flash_tint(&self, id: &str, look: Look) -> Option<Hsla> {
+        let (_, at) = self.flash.as_ref().filter(|(flashed, _)| flashed == id)?;
+        let left = 1.0 - (at.elapsed().as_secs_f32() / 0.45).min(1.0);
+        (left > 0.0).then(|| look.surface.blend(look.accent.opacity(0.4 * left * left)))
+    }
+
     fn outcome(&self, area: &'static str, look: Look) -> Option<Div> {
         self.said.get(area).map(|said| note(said.clone(), look))
     }
@@ -693,7 +730,24 @@ impl Settings {
         match items.iter().find(|item| item.id == id) {
             Some(item) if item.left() > 0. => {
                 cx.write_to_clipboard(ClipboardItem::new_string(item.code.to_string()));
-                self.say(area, "Code copied.", cx);
+                // The row lights up and fades back instead of a message saying so.
+                self.said.remove(area);
+                self.flash = Some((id.to_owned(), std::time::Instant::now()));
+                self.flash_redraw = Some(cx.spawn(async move |this, cx| {
+                    for _ in 0..30 {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(16))
+                            .await;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            return;
+                        }
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        this.flash = None;
+                        cx.notify();
+                    });
+                }));
+                cx.notify();
             }
             _ => self.say(area, "That code has run out.", cx),
         }
@@ -893,7 +947,8 @@ impl Settings {
             Ok(()) => {
                 self.words
                     .update(cx, |field, cx| field.set_value("", window, cx));
-                self.say("recovery", "Unlocked.", cx);
+                self.said.remove("recovery");
+                cx.notify();
             }
             Err(why) => self.say("recovery", why, cx),
         }
@@ -917,7 +972,10 @@ impl Settings {
             let _ = this.update(cx, |this, cx| {
                 let Some(backend) = service(cx) else { return };
                 match backend.unlock_with_kit(&path) {
-                    Ok(()) => this.say("recovery", "Unlocked.", cx),
+                    Ok(()) => {
+                        this.said.remove("recovery");
+                        cx.notify();
+                    }
                     Err(why) => this.say("recovery", why, cx),
                 }
             });
@@ -956,7 +1014,9 @@ impl Settings {
 
     /// Asks the system who is at the computer and unlocks once it is confirmed: Touch ID or
     /// Windows Hello only when `quick`, otherwise the computer's own password as well.
-    fn confirm_owner(quick: bool, cx: &mut Context<Self>) {
+    fn confirm_owner(&mut self, quick: bool, cx: &mut Context<Self>) {
+        self.asking = true;
+        cx.notify();
         let reason = if cfg!(target_os = "macos") {
             "show your codes"
         } else {
@@ -966,6 +1026,7 @@ impl Settings {
         cx.spawn(async move |this, cx| {
             let confirmed = answer.await.unwrap_or(false);
             let _ = this.update(cx, |this, cx| {
+                this.asking = false;
                 if confirmed && let Some(backend) = service(cx) {
                     backend.unlock_by_system();
                     this.said.remove("lock");
@@ -1000,9 +1061,33 @@ impl Settings {
         };
         if offer && !self.asked_system && window.is_window_active() && !state.unlocking {
             self.asked_system = true;
-            Self::confirm_owner(!system, cx);
+            self.confirm_owner(!system, cx);
         }
         let mut body = div().flex().flex_col().gap(px(10.));
+        // While the system asks, show that instead of the password field it may replace.
+        if self.asking {
+            let name = quick_name.unwrap_or(if cfg!(target_os = "macos") {
+                "Touch ID"
+            } else {
+                "Windows Hello"
+            });
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.))
+                    .py(px(18.))
+                    .child(spinner::Spinner::new().large().color(look.accent))
+                    .child(
+                        div()
+                            .text_color(look.ink)
+                            .child(format!("Waiting for {name}…")),
+                    )
+                    .child(note("Confirm it's you in the system's prompt.", look)),
+            );
+            return Self::simple_page(body, look, cx);
+        }
         match &state.unlock_with {
             UnlockWith::Password { username } => {
                 if self.unlock_for != *username {
@@ -1037,12 +1122,8 @@ impl Settings {
                             .w_full()
                             .h(px(34.))
                             .label("Log out")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(backend) = service(cx) {
-                                    backend.sign_out();
-                                }
-                                this.said.clear();
-                                cx.notify();
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                Self::confirm_sign_out(window, cx);
                             })),
                     )
                     .when_some(quick_name.filter(|_| quick), |body, name| {
@@ -1053,7 +1134,9 @@ impl Settings {
                                 .h(px(38.))
                                 .icon(Icon::empty().path("icons/fingerprint-pattern.svg"))
                                 .label(format!("Use {name}"))
-                                .on_click(cx.listener(|_, _, _, cx| Self::confirm_owner(true, cx))),
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.confirm_owner(true, cx)),
+                                ),
                         )
                     });
             }
@@ -1068,7 +1151,7 @@ impl Settings {
                             .h(px(38.))
                             .font_semibold()
                             .label(label)
-                            .on_click(cx.listener(|_, _, _, cx| Self::confirm_owner(false, cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.confirm_owner(false, cx))),
                     )
                     .children(self.said.get("lock").map(|why| problem(why.clone(), look)));
             }
@@ -1136,6 +1219,12 @@ impl Settings {
                 let id = item.id.clone();
                 list = list.child(
                     row(SharedString::from(format!("code-{}", item.id)), look)
+                        .when_some(self.flash_tint(&item.id, look), Styled::bg)
+                        .cursor_pointer()
+                        .on_click({
+                            let id = item.id.clone();
+                            cx.listener(move |this, _, _, cx| this.copy(&id, "codes", cx))
+                        })
                         .child(badge(item, look))
                         .child(code_text(item, look))
                         .child(
@@ -1309,6 +1398,7 @@ impl Settings {
             };
             page = page.child(
                 row(SharedString::from(format!("entry-{}", item.id)), look)
+                    .when_some(self.flash_tint(&item.id, look), Styled::bg)
                     .child(badge(item, look))
                     .child(
                         div()
@@ -1562,29 +1652,13 @@ impl Settings {
         let mut page = div().flex().flex_col().gap(px(4.));
         if let Some(who) = &state.account {
             let plan = if who.plus { "Papamo Plus" } else { "Free" };
-            page = page
-                .child(fact(
-                    "who",
-                    "icons/shield-check.svg",
-                    who.username.clone(),
-                    format!("Signed in · {plan}"),
-                    look,
-                ))
-                .child(
-                    choice(
-                        "sign-out",
-                        "icons/log-out.svg",
-                        "Log out of Papamo",
-                        None,
-                        look,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(backend) = service(cx) {
-                            backend.sign_out();
-                        }
-                        this.say("account", "Signed out.", cx);
-                    })),
-                );
+            page = page.child(fact(
+                "who",
+                "icons/shield-check.svg",
+                who.username.clone(),
+                format!("Signed in · {plan}"),
+                look,
+            ));
         }
         if self.own_server && !signed_in {
             page = page.child(self.own_server_form(look, cx));
@@ -1639,7 +1713,28 @@ impl Settings {
                     )
                     .on_click(|_, _, cx| cx.open_url(TEXT_MESSAGES)),
                 )
-                .child(fact("email", "icons/mail.svg", "Email", email, look));
+                .child(
+                    row("email", look)
+                        .gap(px(14.))
+                        .px(px(14.))
+                        .py(px(10.))
+                        .child(
+                            svg()
+                                .path("icons/mail.svg")
+                                .size(px(18.))
+                                .text_color(look.ink),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(div().child("Email"))
+                                // The alias is long: two lines at most, cut short after that.
+                                .child(note(email, look).line_clamp(2).text_ellipsis()),
+                        ),
+                );
         }
         let problems = [
             &state.errors.sign_in,
@@ -1779,26 +1874,38 @@ impl Settings {
             look,
         ))
         .child(heading("Picker", look))
-        .child(fact(
-            "shortcut",
-            "icons/key.svg",
-            "Shortcut",
-            match crate::Shortcuts::picker(cx) {
-                Some(shortcut) => format!("Press {shortcut} in any app to fill a code."),
-                None => format!(
-                    "Other apps hold all of pAutofill's shortcuts. Quit the one that uses {} \
-                     and open pAutofill again.",
-                    crate::PICKER_SHORTCUTS
-                        .map(|(_, _, mac, other)| if cfg!(target_os = "macos") {
-                            mac
-                        } else {
-                            other
-                        })
-                        .join(" or ")
-                ),
-            },
-            look,
-        ))
+        .child({
+            let keys = crate::Shortcuts::picker(cx);
+            let detail = if keys.is_some() {
+                "Opens the picker in any app. Click to change it."
+            } else {
+                "Other apps hold pAutofill's shortcuts. Click to choose one."
+            };
+            row("shortcut", look)
+                .gap(px(14.))
+                .px(px(14.))
+                .py(px(10.))
+                .cursor_pointer()
+                .child(
+                    svg()
+                        .path("icons/key.svg")
+                        .size(px(18.))
+                        .text_color(look.ink),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().child("Shortcut"))
+                        .child(note(detail, look)),
+                )
+                .children(keys.map(|keys| super::shortcut::caps_row(&keys, caps(look))))
+                .on_click(move |_, window, cx| {
+                    super::shortcut::open(caps(look), look.muted, look.danger, window, cx);
+                })
+        })
         .child(heading("Help", look))
         .child(
             choice(
@@ -1812,6 +1919,58 @@ impl Settings {
         )
         .child(heading("App", look))
         .child(self.app_rows(look, cx))
+        .when(signed_in, |page| {
+            page.child(div().h(px(16.))).child(
+                row("sign-out", look)
+                    .gap(px(14.))
+                    .px(px(14.))
+                    .py(px(10.))
+                    .cursor_pointer()
+                    .border_color(look.danger.opacity(0.45))
+                    .child(
+                        svg()
+                            .path("icons/log-out.svg")
+                            .size(px(18.))
+                            .text_color(look.danger),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_color(look.danger)
+                            .child("Log out of Papamo"),
+                    )
+                    .on_click(cx.listener(|_, _, window, cx| Self::confirm_sign_out(window, cx))),
+            )
+        })
+    }
+
+    /// Asks before logging out: it forgets the account and the recovery kit on this computer.
+    fn confirm_sign_out(window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let this = this.clone();
+            alert
+                .confirm()
+                .title("Log out of Papamo?")
+                .description(
+                    "pAutofill forgets your account and recovery kit on this computer. To get \
+                     your text message and email codes back, sign in again with your password \
+                     and recovery kit. Your authenticators stay here.",
+                )
+                .ok_text("Log out")
+                .ok_variant(button::ButtonVariant::Danger)
+                .cancel_text("Cancel")
+                .on_ok(move |_, _, cx| {
+                    if let Some(backend) = service(cx) {
+                        backend.sign_out();
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        this.tab = Tab::Settings;
+                        cx.notify();
+                    });
+                    true
+                })
+        });
     }
 
     /// The app itself: its version, which checks for updates when clicked and offers to

@@ -1,6 +1,7 @@
 //! The pAutofill icon in the notification area, where Windows keeps apps that run in the
-//! background. A click opens Settings; a right click offers Settings, Check for Updates and
-//! Quit. It can be hidden from Settings.
+//! background. A click opens pAutofill; a right click offers Settings (Sign in while signed
+//! out), Check for Updates and Quit. It is pAutofill's icon in one colour, white on a dark
+//! taskbar and black on a light one, as Windows draws its own. It can be hidden from Settings.
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use std::sync::{
     OnceLock,
@@ -14,17 +15,18 @@ use windows::{
         },
         UI::{
             Shell::{
-                NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_SETVERSION,
-                NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
+                NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+                NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
+                Shell_NotifyIconW,
             },
             WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                GetCursorPos, GetSystemMetrics, HICON, IDI_APPLICATION, IMAGE_ICON,
-                LR_DEFAULTCOLOR, LR_SHARED, LoadIconW, LoadImageW, MF_SEPARATOR, MF_STRING,
-                RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
-                SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_NONOTIFY,
-                TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE,
-                WM_APP, WM_CONTEXTMENU, WNDCLASSW,
+                AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW,
+                DefWindowProcW, DestroyIcon, DestroyMenu, GetCursorPos, GetSystemMetrics, HICON,
+                IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadIconW, LoadImageW,
+                MF_SEPARATOR, MF_STRING, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+                SM_CYSMICON, SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN,
+                TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_APP, WM_CONTEXTMENU, WM_SETTINGCHANGE, WNDCLASSW,
             },
         },
     },
@@ -41,6 +43,11 @@ const NOTICE: u32 = WM_APP + 1;
 const SETTINGS: usize = 1;
 const QUIT: usize = 2;
 const CHECK: usize = 3;
+const SIGN_IN: usize = 4;
+/// Whether a Papamo account is signed in: the menu then offers Settings instead of Sign in.
+static SIGNED_IN: AtomicBool = AtomicBool::new(false);
+/// The one-colour icon now in the notification area, to free when it is replaced.
+static DRAWN: AtomicUsize = AtomicUsize::new(0);
 /// Whether the icon is wanted in the notification area.
 static VISIBLE: AtomicBool = AtomicBool::new(true);
 /// The hidden window the icon belongs to, as a number so it can be kept in a static.
@@ -109,6 +116,51 @@ pub fn show(on: bool) {
     }
 }
 
+/// Offers Settings while signed in to Papamo, and Sign in while signed out.
+pub fn signed_in(on: bool) {
+    SIGNED_IN.store(on, Ordering::Relaxed);
+}
+
+/// Whether the taskbar is light, so the icon is drawn in black. Dark is the default.
+fn light_taskbar() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the buffer is a u32 and its size is passed with it.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&raw mut size),
+        )
+    };
+    read.is_ok() && value == 1
+}
+
+/// pAutofill's icon in the taskbar's colour, made from the PNG built into the program.
+fn one_colour() -> Option<HICON> {
+    static BLACK: &[u8] = include_bytes!("../../../assets/tray-black.png");
+    static WHITE: &[u8] = include_bytes!("../../../assets/tray-white.png");
+    let png = if light_taskbar() { BLACK } else { WHITE };
+    // SAFETY: Windows reads PNG data as an icon resource since Vista; the bytes live for the
+    // whole program. The icon made is freed in `describe` when replaced.
+    unsafe {
+        CreateIconFromResourceEx(
+            png,
+            true,
+            0x0003_0000,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR,
+        )
+        .ok()
+    }
+}
+
 fn send(chosen: Chosen) {
     if let Some(choices) = CHOICES.get() {
         let _ = choices.unbounded_send(chosen);
@@ -127,6 +179,18 @@ fn describe(window: HWND) -> NOTIFYICONDATAW {
     icon.Anonymous.uVersion = NOTIFYICON_VERSION_4;
     for (place, unit) in icon.szTip.iter_mut().zip("pAutofill".encode_utf16()) {
         *place = unit;
+    }
+    if let Some(drawn) = one_colour() {
+        let old = DRAWN.swap(drawn.0 as usize, Ordering::Relaxed);
+        if old != 0 {
+            // SAFETY: the previous icon was made by `one_colour` and is no longer shown once
+            // this one replaces it; at worst Windows still holds its own copy.
+            unsafe {
+                let _ = DestroyIcon(HICON(old as *mut _));
+            }
+        }
+        icon.hIcon = drawn;
+        return icon;
     }
     // SAFETY: resource 1 is the app icon the build puts in the program; a shared icon is
     // owned by the system and needs no freeing.
@@ -175,11 +239,17 @@ fn menu(window: HWND) {
         let Ok(menu) = CreatePopupMenu() else {
             return;
         };
-        let _ = AppendMenuW(menu, MF_STRING, SETTINGS, w!("Settings"));
+        let first = if SIGNED_IN.load(Ordering::Relaxed) {
+            let _ = AppendMenuW(menu, MF_STRING, SETTINGS, w!("Settings"));
+            SETTINGS
+        } else {
+            let _ = AppendMenuW(menu, MF_STRING, SIGN_IN, w!("Sign in"));
+            SIGN_IN
+        };
         let _ = AppendMenuW(menu, MF_STRING, CHECK, w!("Check for updates"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, QUIT, w!("Quit pAutofill"));
-        let _ = SetMenuDefaultItem(menu, SETTINGS as u32, 0);
+        let _ = SetMenuDefaultItem(menu, first as u32, 0);
         let mut at = POINT::default();
         let _ = GetCursorPos(&raw mut at);
         // A menu closes on a click elsewhere only if its window is the one in front.
@@ -198,6 +268,7 @@ fn menu(window: HWND) {
     };
     match chosen {
         SETTINGS => send(Chosen::Settings),
+        SIGN_IN => send(Chosen::Open),
         CHECK => send(Chosen::CheckUpdates),
         QUIT => {
             remove(window);
@@ -243,11 +314,19 @@ unsafe extern "system" fn on_message(
     if message == NOTICE {
         // With version 4 of the icon interface the event is the low word.
         match (lparam.0 as u32) & 0xffff {
-            NIN_SELECT | KEY_SELECT => send(Chosen::Settings),
+            NIN_SELECT | KEY_SELECT => send(Chosen::Open),
             WM_CONTEXTMENU => menu(window),
             _ => {}
         }
         return LRESULT(0);
+    }
+    // The taskbar switched between light and dark: draw the icon in its new colour.
+    if message == WM_SETTINGCHANGE && VISIBLE.load(Ordering::Relaxed) {
+        let icon = describe(window);
+        // SAFETY: `icon` is fully initialised with its size filled in.
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &raw const icon);
+        }
     }
     if TASKBAR_CREATED.get() == Some(&message) {
         if VISIBLE.load(Ordering::Relaxed) {
