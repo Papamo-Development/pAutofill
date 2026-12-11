@@ -65,7 +65,13 @@ el("self").onclick=()=>{custom=true;status("Enter the address and Browser autofi
 let currentTab;
 let blockedSites=[];
 let everywhere=false;
-const tabOrigin=()=>currentTab?.url?.startsWith("https://")?new URL(currentTab.url).origin:"";
+// In a tab opened to choose files on Firefox (see `chooseFiles`), the site is the page the popup
+// was opened over.
+const tabOrigin=()=>{
+  const passed=new URLSearchParams(location.search).get("site");
+  if(passed?.startsWith("https://"))return new URL(passed).origin;
+  return currentTab?.url?.startsWith("https://")?new URL(currentTab.url).origin:"";
+};
 // Autofill is on for every site unless you turn it off here.
 function showSite(){
   const origin=tabOrigin();
@@ -583,10 +589,37 @@ authMenu.addEventListener("keydown",event=>{
 });
 document.addEventListener("pointerdown",event=>{ if(!event.target.closest?.(".auth-menu-anchor")) closeAuthMenu(); });
 el("auth-create").onclick=()=>{ openAuthForm(); el("auth-secret").focus(); };
-el("auth-import").onclick=()=>{ closeAuthMenu(); el("qr").value=""; el("qr").click(); };
+// Firefox closes its toolbar popup when a file chooser opens, taking the chooser with it, so
+// there the popup opens in a tab at the same button, to be pressed again.
+async function chooseFiles(input, pick){
+  const inPopup=api.extension?.getViews?.({type:"popup"})?.includes(window) ?? !location.search;
+  if(typeof api.runtime.getBrowserInfo==="function" && inPopup){
+    const url=new URL(api.runtime.getURL("popup.html"));
+    url.searchParams.set("pick",pick);
+    if(tabOrigin())url.searchParams.set("site",tabOrigin());
+    await api.tabs.create({url:url.href});
+    window.close();
+    return;
+  }
+  el(input).value=""; el(input).click();
+}
+el("auth-import").onclick=()=>{ closeAuthMenu(); void chooseFiles("qr","import"); };
 // The QR button beside the setup key: one account fills the field; a batch QR (a Google
 // Authenticator export) adds every account at once, to be renamed or removed from the list.
-el("auth-secret-qr").onclick=()=>{ el("auth-secret-file").value=""; el("auth-secret-file").click(); };
+el("auth-secret-qr").onclick=()=>void chooseFiles("auth-secret-file","qr");
+// Opened in a tab by `chooseFiles`: the Authenticator tab, at the button that was pressed.
+{
+  const pick=new URLSearchParams(location.search).get("pick");
+  if(pick){
+    document.body.classList.add("in-tab");
+    el("tab-auth").click();
+    if(pick==="qr"){openAuthForm();el("auth-secret-qr").focus();}
+    else void showAuthenticator().then(()=>{
+      if(el("auth-add").hidden)return;
+      el("auth-add").click();el("auth-import").focus();
+    });
+  }
+}
 el("auth-secret-file").addEventListener("change",async()=>{
   const [file]=el("auth-secret-file").files, button=el("auth-secret-qr"), error=el("import-error");
   if(!file || button.disabled) return;

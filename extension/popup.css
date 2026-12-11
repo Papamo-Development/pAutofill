@@ -254,3 +254,5 @@ header { padding:12px 14px 2px; border-bottom:0; background:transparent; color:v
 .alone #settings-pane, .alone #custom { display:block !important; }
 .alone #mode { display:inline-block !important; }
 .alone #signed-out { display:block !important; }
+/* The popup opened in a tab to choose files on Firefox. */
+body.in-tab { margin: 32px auto; }
