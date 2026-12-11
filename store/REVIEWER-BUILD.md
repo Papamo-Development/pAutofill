@@ -1,4 +1,4 @@
-# Build pAutofill 0.10.1 for Firefox
+# Build pAutofill 0.10.2 for Firefox
 
 ## Environment
 
@@ -22,3 +22,5 @@ The add-on talks to Papamo services over HTTPS, to self-hosted pSMS servers the 
 New in 0.10.0, pAutofill locks when it is not in use: 10 minutes after it was last used, when the screen locks, after the computer slept and when the browser starts (`extension/lock.js`). The new `idle` permission is used only to learn that the screen locked (`idle.onStateChanged`, state `locked`). Signing in and unlocking send the Papamo username and password to `https://www.papamo.dev/api/pautofill/sign-in` and `/check` over HTTPS. The password is never stored: the sign-in it returns is kept in `storage.local` encrypted with AES-GCM under a key derived from the password (PBKDF2-SHA-256, 600,000 rounds), so after a browser restart the password alone unlocks it. The key derived from the password is held in `storage.session` (memory only) while the browser runs, so the recovery words entered after signing in can be added to that kept sign-in without asking for the password again. The extension now needs a Papamo account or a self-hosted pSMS server: signed out, the toolbar shows the sign-in page (`lock.html`).
 
 New in 0.10.1, email codes may mix letters and digits (4 to 8 characters with at least one digit, such as `ab12cd34`), as some services send them; the add-on accepts that shape from the email alias, the desktop app and its recent codes (`extension/email.js`, `setup.js`, `bridge.js`, `recent.js`) and can fill a field that already holds letters (`extension/field.js`). Sending a setup test email now gives up after 20 seconds (`extension/setup.js`). No permission or network access changed.
+
+New in 0.10.2, the recovery words may be pasted as the numbered list copied from a recovery kit (`01view02rocket…`): anything but letters separates the words (`extension/lock.js`). In Firefox, Choose recovery kit PDF opens the same page (`lock.html?kit=1`) in a tab, because the toolbar popup closes when a file chooser opens; the tab closes once the kit is read (`extension/lock-page.js`). `tabs.create` needs no permission. The popup links its guide to `https://www.papamo.dev/docs/autofill/setup` and says Log out of pVault. No permission or network access changed.
