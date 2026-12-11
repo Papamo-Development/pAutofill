@@ -49,12 +49,11 @@ function show(pair){
   el("copy-alias").hidden=!popupAccount;el("export-auth").hidden=!popupAccount && !selfHosted;
   el("email-section").hidden=!!verified || (custom&&!connected);
   el("manage-inboxes").hidden=!verified;
-  el("account-logout").hidden=!popupAccount;
+  el("account-logout").hidden=!connected;
   if(!tabChosen) selectPane(connected?"codes":"settings");
-  el("vault-settings").hidden=!popupAccount && !selfHosted;
+  void showPlusOffer();
   el("signed-in").hidden=!connected;
-  el("site").hidden=!tabOrigin();
-  el("lock").hidden=!connected;
+  el("site").hidden=!tabOrigin() && everywhere;
   // Back from the self-hosted form to the two choices.
   el("mode").hidden=connected||!custom;
   if(connected)el("who").textContent=pair.username||(pair.server===hosted?"your Papamo account":new URL(pair.server).host);
@@ -72,13 +71,26 @@ const tabOrigin=()=>{
   if(passed?.startsWith("https://"))return new URL(passed).origin;
   return currentTab?.url?.startsWith("https://")?new URL(currentTab.url).origin:"";
 };
-// Autofill is on for every site unless you turn it off here.
+// Autofill is on for every site unless you turn it off here: a switch for the site in the tab,
+// or for autofill itself until the browser lets it run on sites.
 function showSite(){
   const origin=tabOrigin();
-  const on=everywhere && origin && !blockedSites.includes(origin);
-  el("enable").hidden=everywhere && !origin;
-  el("enable").textContent=!everywhere?"Turn on autofill":on?"Turn off on this site":"Turn on for this site";
+  const on=everywhere && !!origin && !blockedSites.includes(origin);
+  el("site").hidden=everywhere && !origin;
+  el("enable").setAttribute("aria-checked",String(on));
+  el("enable-label").textContent=everywhere?"Autofill on this site":"Autofill on websites";
+  el("enable-site").textContent=everywhere?new URL(origin).host:"Needs access to the sites you visit";
 }
+// Papamo Plus is offered on the Free plan only, and a dismissed offer stays away for a week.
+const plusPause=7*24*60*60*1000;
+async function showPlusOffer(){
+  const {plusDismissed=0}=await api.storage.local.get("plusDismissed");
+  el("plus-offer").hidden=!popupAccount || popupAccount.plus===true || Date.now()-plusDismissed<plusPause;
+}
+el("plus-dismiss").onclick=async()=>{
+  await api.storage.local.set({plusDismissed:Date.now()});
+  el("plus-offer").hidden=true;
+};
 async function detect(){
   const {server,blockedSites:blocked=[]}=await api.storage.local.get(["server","blockedSites"]);
   blockedSites=blocked;
@@ -116,7 +128,6 @@ el("connect").onclick=async()=>{
     el("key").value=el("token").value="";show({server});status("Connected.");
   }catch{status("Could not connect. Check the server address and try again.")}
 };
-el("lock").onclick=async()=>{await api.storage.session.remove(["pair","signin"]);show(null);status("Disconnected. Sign in again to use autofill.")};
 el("enable").onclick=async()=>{
   try{
     if(!everywhere){
@@ -235,9 +246,10 @@ async function renderRecent() {
   const {owner:keeper}=await authenticator.owner();
   if (keeper && origin) {
     const entries=await authenticator.list(keeper);
-    // Linked to this site, or used on it before; the ones used here come first.
+    // Linked to this site, used on it before, or named after it; the ones used here come first.
     const usage=await totpUsage.load(keeper);
-    const linked=totpUsage.orderEntries(usage,origin,entries.filter(entry=>usedOn(usage,origin,entry)),
+    const named=namedAfterSite(origin);
+    const linked=totpUsage.orderEntries(usage,origin,entries.filter(entry=>usedOn(usage,origin,entry) || named(entry)),
       entries.filter(entry=>entry.sites.includes(origin)).map(entry=>entry.id));
     const generated=await Promise.all(linked.map(async entry=>({
       ...await authenticator.generate(entry), entry, source:"Authenticator", label:entry.name
@@ -290,7 +302,7 @@ async function renderRecent() {
         if(row.entry){
           const [tab]=await api.tabs.query({active:true,currentWindow:true});
           const here=tab?.url?.startsWith("https://") ? new URL(tab.url).origin : null;
-          if(!here || await authOwner()!==row.entry.owner || !usedOn(await totpUsage.load(row.entry.owner),here,row.entry)){await renderRecent();return;}
+          if(!here || await authOwner()!==row.entry.owner || !(usedOn(await totpUsage.load(row.entry.owner),here,row.entry) || namedAfterSite(here)(row.entry))){await renderRecent();return;}
           code=(await authenticator.generate(row.entry)).code;
           await totpUsage.record(row.entry.owner,here,row.entry.id);
         }
@@ -379,11 +391,14 @@ el("copy-alias").onclick=async()=>{
   } catch {status("Could not copy your email alias. Try again.");}
 };
 loadingButton("copy-alias");
-el("account-logout").onclick=async()=>{
+// Logging out forgets the account or server in this browser, so it asks first.
+el("account-logout").onclick=()=>el("logout-dialog").showModal();
+el("logout-dialog").addEventListener("close",async()=>{
+  if(el("logout-dialog").returnValue!=="logout")return;
   await api.storage.session.remove(["autofillAccount","pair","signin","recentCodes"]);
   await pautofillLock.forget();
   popupAccount=null;show(null);selectPane("settings");status("Logged out.");
-};
+});
 function siteEditor(values) {
   const group=document.createElement("fieldset"), legend=document.createElement("legend");
   legend.textContent="Linked sites";
@@ -664,11 +679,11 @@ async function showAuthenticator() {
   if(generation!==authRender)return;
   const list=el("auth-list");list.replaceChildren();list.hidden=false;
   el("auth-form").hidden=true;el("auth-add").hidden=!owner;
-  el("auth-status").textContent=owner?"":"Sign in with Papamo, or connect your own pSMS server, to add authenticators.";
+  say(el("auth-status"),owner?syncProblem:"Sign in with Papamo, or connect your own pSMS server, to add authenticators.");
   if(!owner)return;
   const entries=await authenticator.list(owner);
   if(generation!==authRender)return;
-  if(!entries.length){el("auth-status").textContent="No authenticators yet.";return;}
+  if(!entries.length){el("auth-status").textContent=syncProblem||"No authenticators yet.";return;}
   const codes=[];
   // Drop usage of removed entries, then list the ones used on this tab's site first.
   const origin=tabOrigin();
@@ -859,42 +874,28 @@ api.storage.onChanged.addListener((changes,area)=>{
   if(desktopDetected)void api.runtime.sendMessage({type:"bridge:wake"}).catch(()=>{});
 })();
 
+// Exporting has its own page, to choose the accounts and the file format.
 el("export-auth").onclick=async()=>{
-  const owner=await authOwner();
-  if(!owner)return;
-  try{
-    const entries=await authenticator.list(owner);
-    const portable=entries.filter(entry=>entry.key.extractable);
-    if(!portable.length){
-      status(entries.length?"These keys were saved without export access. Reimport the original setup keys with export enabled.":"No authenticators to export.");
-      return;
-    }
-    const omitted=entries.length-portable.length;
-    const message="Export "+portable.length+" account(s) as plaintext setup links? Anyone with the file can generate their codes."+
-      (omitted?" "+omitted+" non-exportable account(s) will be omitted.":"");
-    if(!confirm(message) || await authOwner()!==owner)return;
-    const lines=await Promise.all(portable.map(portableTotpUri));
-    const file=new Blob([lines.join("\n")+"\n"],{type:"text/plain"});
-    const link=document.createElement("a"), url=URL.createObjectURL(file);
-    link.href=url;link.download="pautofill-authenticators.txt";link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),30000);
-    status("Exported "+portable.length+" account(s).");
-  }catch{status("Could not export authenticator accounts.");}
+  try {
+    if (!await api.runtime.sendMessage({type:"ui:open-tab",url:api.runtime.getURL("export.html")})) throw Error();
+    window.close();
+  } catch { status("Could not open export. Try again."); }
 };
 loadingButton("export-auth");
 
+// Authenticators sync on their own: after signing in, every five minutes, and when the popup
+// opens, which shows what other devices added. A problem with syncing shows on the tab.
+let syncProblem="";
+(async()=>{
+  const owner=await authOwner();
+  if(!owner)return;
+  const result=await api.runtime.sendMessage({type:"vault:sync"}).catch(()=>null);
+  if(await authOwner()!==owner || !result?.message)return;
+  syncProblem=/^Synced /.test(result.message)?"":result.message;
+  if(!el("auth-pane").hidden && el("auth-form").hidden && authMenu.hidden)await showAuthenticator();
+})();
 function queueSync(){
   void api.runtime.sendMessage({type:"vault:sync"}).catch(()=>{});
 }
-el("vault-sync").onclick=async()=>{
-  const owner=popupAccount?.subject;
-  if(!owner)return;
-  el("vault-status").textContent="Syncing…";
-  try{
-    const result=await api.runtime.sendMessage({type:"vault:sync"});
-    if(await authOwner()!==owner)return;
-    say(el("vault-status"),result.message);
-  }catch{el("vault-status").textContent="Could not reach sync. Try again.";}
-};
-loadingButton("vault-sync");
+
 

@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recovery kit · pAutofill</title><link rel="stylesheet" href="email.css"><link rel="stylesheet" href="actions.css"><link rel="stylesheet" href="pages.css"><link rel="icon" href="icon.png"></head><body>
+<header><a href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><img src="icon.png" width="26" height="26" alt=""> pAutofill</a><span>Recovery kit</span></header>
+<main><article>
+<section id="ask"><h1>Unlock your text message codes</h1>
+<p>Your pVault recovery kit unlocks the codes texted to you. It is asked once.</p>
+<form id="words-form"><label>Recovery words<input id="words" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Your 12 recovery words" required></label>
+<p class="hint">Type or paste them in order. The numbered list copied from your kit works as it is.</p>
+<div class="setup-actions"><button class="primary" id="continue">Continue →</button><span class="or">or</span><button type="button" id="kit"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#upload"></use></svg>Choose recovery kit PDF</button></div>
+<input id="kit-file" type="file" accept="application/pdf,.pdf,.txt" hidden></form>
+<p class="error" id="error" role="alert"></p></section>
+<section id="done" hidden><h2 class="done-title"><svg class="done-check" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#def0cf"/><path d="m8.5 16 5 5 10-11" fill="none" stroke="#275d44" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg>Text message codes unlocked</h2><p>This tab closes in a moment. Open pAutofill from the toolbar to see your codes.</p></section>
+<section id="elsewhere" hidden><h2>Nothing to unlock here</h2><p id="elsewhere-text">Open pAutofill from the toolbar to continue.</p></section>
+</article></main><script src="actions.js"></script><script src="lock.js"></script><script src="kit.js"></script></body></html>

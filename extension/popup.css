@@ -254,5 +254,45 @@ header { padding:12px 14px 2px; border-bottom:0; background:transparent; color:v
 .alone #settings-pane, .alone #custom { display:block !important; }
 .alone #mode { display:inline-block !important; }
 .alone #signed-out { display:block !important; }
-/* The popup opened in a tab to choose files on Firefox. */
-body.in-tab { margin: 32px auto; }
+
+/* The Plus offer, with a button that hides it for a week. */
+.plus-offer { position:relative; }
+.plus-offer .plus-banner { padding-right:40px; }
+#plus-dismiss { position:absolute; top:6px; right:18px; display:grid; place-items:center; width:26px; height:26px; padding:0; border:0; border-radius:50%; background:transparent; color:#ffffffb3; cursor:pointer; }
+#plus-dismiss:hover { background:#ffffff26; color:#fff; }
+#plus-dismiss .icon { width:15px; height:15px; }
+
+/* A setting that is on or off: a switch at the end of the row instead of an arrow. */
+.settings-list .switch-row::after { content:none; }
+.switch-row > span:not(.switch) { flex:1; min-width:0; }
+.switch-row small { overflow-wrap:anywhere; }
+.switch { position:relative; flex:none; width:34px; height:20px; border-radius:999px; background:var(--line); transition:background .15s; }
+.switch::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0000004d; transition:transform .15s; }
+.switch-row[aria-checked="true"] .switch { background:#5f9a2f; }
+.switch-row[aria-checked="true"] .switch::after { transform:translateX(14px); }
+@media (prefers-reduced-motion:reduce) { .switch, .switch::after { transition:none; } }
+
+/* Logging out: red, and asked about first. */
+:root { --danger:light-dark(#b42318,#ff8a80); }
+.settings-list .choice.danger { color:var(--danger); border-color:color-mix(in srgb,var(--danger) 35%,transparent); }
+.settings-list .choice.danger::after { content:none; }
+#logout-dialog { width:min(320px,calc(100vw - 32px)); padding:18px; border:1px solid var(--line); border-radius:14px; background:var(--paper); color:var(--ink); }
+#logout-dialog::backdrop { background:#0000008c; }
+#logout-dialog h2 { margin:0 0 8px; font-size:16px; }
+#logout-dialog p { margin:0 0 16px; color:var(--muted); font-size:13px; }
+.dialog-actions { display:flex; justify-content:flex-end; gap:8px; }
+.dialog-actions button { padding:7px 14px; border:1px solid var(--line); border-radius:9px; background:var(--surface); color:var(--ink); font:inherit; cursor:pointer; }
+.dialog-actions .danger-button { border-color:transparent; background:var(--danger); color:light-dark(#fff,#1c1c20); font-weight:600; }
+
+/* The popup opened in a tab to choose files on Firefox: the account setup page's frame, a dark
+   bar and one card in the middle of the page. */
+html:has(body.in-tab) { background:light-dark(#f4f5ed,#111214); }
+body.in-tab { width:auto; height:auto; min-height:100vh; margin:0; display:block; }
+body.in-tab header { display:flex; align-items:center; justify-content:space-between; padding:15px max(5vw,20px); background:#152721; color:#dbe6d7; }
+body.in-tab header .brand { font-size:18px; font-weight:700; color:#fff; }
+body.in-tab header .brand img { width:26px; height:26px; }
+body.in-tab .guide { color:#dbe6d7; }
+body.in-tab main { max-width:480px; margin:clamp(24px,8vh,80px) auto; padding:clamp(8px,3vw,18px); background:var(--paper); border:1px solid var(--line); border-radius:24px; box-shadow:0 18px 50px -32px #20332c60; overflow:visible; }
+body.in-tab .tabs { display:none; }
+/* Scanning reads the page the popup opened over, which a tab is not. */
+body.in-tab #scan-page { display:none; }

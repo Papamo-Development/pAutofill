@@ -75,13 +75,16 @@ async function suggest(sender, offer) {
   if(!options.length)return null;
   return {...options[0],alternatives:options.slice(1)};
 }
+// Entries offered on a page: linked to the site, used there before, or named after it, as an
+// account added from a QR code ("GitHub:ana") is before it is first used. Linked and used ones
+// come first.
 async function linkedAuthenticators(origin) {
   const {owner}=await authenticator.owner();
   if(!owner)return [];
-  // Only linked entries are offered on a page; the ones used here before come first.
-  const linked=(await authenticator.list(owner)).filter(entry=>entry.sites.includes(origin));
   const usage=await totpUsage.load(owner).catch(()=>({}));
-  return totpUsage.orderEntries(usage,origin,linked,linked.map(entry=>entry.id));
+  const named=namedAfterSite(origin);
+  const offered=(await authenticator.list(owner)).filter(entry=>entry.sites.includes(origin) || usage[origin]?.[entry.id] || named(entry));
+  return totpUsage.orderEntries(usage,origin,offered,offered.filter(entry=>entry.sites.includes(origin)).map(entry=>entry.id));
 }
 api.runtime.onMessage.addListener((msg,sender,respond)=>{
   const unified = sender.url === api.runtime.getURL("setup.html");
@@ -261,9 +264,10 @@ api.runtime.onMessage.addListener((msg,sender,reply)=>{
   const source=sender.url?.split(/[?#]/)[0];
   if(sender.id!==api.runtime.id || !["popup.html","setup.html","email.html","lock.html"].some(p=>api.runtime.getURL(p)===source))return false;
   (async()=>{
-    const setup=api.runtime.getURL("setup.html");
-    if(msg.url!==setup && new URL(msg.url).protocol!=="https:")return false;
-    const existing=msg.url===setup?(await api.tabs.query({url:setup}))[0]:null;
+    // This extension's own pages open once and come forward if already open.
+    const own=["setup.html","export.html"].map(page=>api.runtime.getURL(page));
+    if(!own.includes(msg.url) && new URL(msg.url).protocol!=="https:")return false;
+    const existing=own.includes(msg.url)?(await api.tabs.query({url:msg.url}))[0]:null;
     const tab=existing?await api.tabs.update(existing.id,{active:true}):await api.tabs.create({url:msg.url,active:true});
     await api.windows.update(tab.windowId,{focused:true});
     return true;
@@ -321,4 +325,12 @@ api.alarms.onAlarm.addListener(alarm=>{if(alarm.name===lockAlarm)void checkLock(
 api.idle?.onStateChanged.addListener(state=>{if(state==="locked")void pautofillLock.lockNow().catch(()=>{});});
 api.storage.onChanged.addListener((changes,area)=>{
   if(area==="session" && ["locked","pair","autofillAccount","smsGrant","recoverySkipped"].some(key=>key in changes))void showLock();
+  // Signing in, or unlocking the recovery kit, brings in the authenticators kept in pVault
+  // straight away rather than at the next five-minute sync.
+  if(area==="session" && (changes.pair?.newValue || changes.autofillAccount?.newValue))queueVaultSync();
 });
+let vaultSyncTimer;
+function queueVaultSync(){
+  clearTimeout(vaultSyncTimer);
+  vaultSyncTimer=setTimeout(()=>void authVault.synchronize().catch(()=>{}).finally(syncBridge),500);
+}

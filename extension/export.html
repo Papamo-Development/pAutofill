@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Export authenticators · pAutofill</title><link rel="stylesheet" href="email.css"><link rel="stylesheet" href="actions.css"><link rel="stylesheet" href="pages.css"><link rel="icon" href="icon.png"></head><body>
+<header><a href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><img src="icon.png" width="26" height="26" alt=""> pAutofill</a><span>Export authenticators</span></header>
+<main><article>
+<section id="choose"><h1>Export authenticators</h1>
+<p>Choose the accounts and a file format. Anyone with the file can generate these codes, so keep it somewhere private.</p>
+<form id="export-form">
+<fieldset class="accounts"><legend>Accounts</legend>
+<label class="check all"><input type="checkbox" id="all" checked><span>All accounts <small id="count"></small></span></label>
+<ul id="accounts"></ul>
+<p class="hint" id="locked-note" hidden></p></fieldset>
+<fieldset class="formats"><legend>Format</legend>
+<label class="option"><input type="radio" name="format" value="txt" checked><span><strong>Setup links (.txt)</strong><small>One otpauth:// link per line. Most authenticator apps and pAutofill can import it.</small></span></label>
+<label class="option"><input type="radio" name="format" value="csv"><span><strong>Spreadsheet (.csv)</strong><small>Name and login_totp columns, as password managers such as Bitwarden import them.</small></span></label>
+</fieldset>
+<div class="setup-actions"><button class="primary" id="export">Export</button></div>
+</form></section>
+<section id="done" hidden><h2 class="done-title"><svg class="done-check" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#def0cf"/><path d="m8.5 16 5 5 10-11" fill="none" stroke="#275d44" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg>Exported</h2><p id="done-text"></p><div class="setup-actions"><button id="again">Export again</button></div></section>
+<section id="empty" hidden><h2>Nothing to export</h2><p id="empty-text"></p></section>
+<p id="status" role="status"></p>
+</article></main><script src="actions.js"></script><script src="totp.js"></script><script src="lock.js"></script><script src="export.js"></script></body></html>

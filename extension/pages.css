@@ -1,0 +1,27 @@
+/* Pages opened from the popup in a tab of their own (kit.html, export.html), in the account
+   setup page's look (email.css). */
+.icon { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+button { display:inline-flex; align-items:center; gap:7px; }
+.or { font-size:13px; color:#55645c; }
+.error { color:#a22830; font-size:14px; margin:12px 0 0; }
+.error:empty { display:none; }
+fieldset { margin:22px 0 0; padding:0; border:0; }
+legend { padding:0; margin-bottom:8px; font-size:14px; font-weight:700; }
+.accounts ul { list-style:none; margin:0; padding:0; max-height:min(46vh,360px); overflow:auto; border:1px solid #d8dfd5; border-radius:12px; }
+.accounts li + li { border-top:1px solid #e2e7df; }
+label.check, label.option { display:flex; align-items:flex-start; gap:10px; margin:0; font-weight:500; cursor:pointer; }
+label.check { align-items:center; padding:10px 12px; font-size:15px; }
+label.check span { overflow-wrap:anywhere; }
+label.check.all { padding:6px 12px 10px; font-weight:650; }
+label.check small { font-weight:500; color:#55645c; margin-left:6px; }
+label.check input, label.option input { flex:none; width:18px; height:18px; margin:0; accent-color:#3f7a2f; }
+label.option { padding:12px; border:1px solid #d8dfd5; border-radius:12px; }
+label.option + label.option { margin-top:8px; }
+label.option:has(input:checked) { border-color:#83ab6e; background:#f3f8ec; }
+label.option span { display:grid; gap:2px; }
+label.option strong { font-size:15px; }
+label.option small { font-size:13px; font-weight:400; color:#47574d; }
+label.option input { margin-top:3px; }
+.formats + .setup-actions, .accounts + .setup-actions { margin-top:22px; }
+#export { margin-top:22px; }
+.accounts .hint { margin:8px 2px 0; }

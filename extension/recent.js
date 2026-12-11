@@ -45,3 +45,15 @@ const recentCodes = (() => {
     })
   };
 })();
+
+// Whether an authenticator is named after a site, as an account added from a QR code ("GitHub:ana")
+// is for github.com before it is first used there. The site's name is the label before its
+// suffix: "github" for github.com, "bbc" for www.bbc.co.uk.
+function namedAfterSite(origin) {
+  const parts = new URL(origin).hostname.split(".");
+  let i = parts.length - 2;
+  if (parts.length >= 3 && parts.at(-1).length === 2 && /^(co|com|net|org|gov|edu|ac|or|ne)$/.test(parts[i])) i--;
+  const plain = text => String(text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const brand = plain(parts[i]);
+  return entry => brand.length >= 3 && plain(entry.name).includes(brand);
+}
