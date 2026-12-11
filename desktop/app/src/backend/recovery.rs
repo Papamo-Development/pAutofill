@@ -25,9 +25,12 @@ pub fn key_from_words(value: &str) -> Result<Zeroizing<String>, &'static str> {
     if value.len() == 32 && value.is_ascii() && !value.contains(char::is_whitespace) {
         return Ok(Zeroizing::new(value.to_owned()));
     }
+    // Anything but letters separates words, so the numbered list copied from a kit
+    // ("01view02rocket…") reads as well as words typed with spaces.
     let phrase = Zeroizing::new(
         value
-            .split_whitespace()
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .filter(|word| !word.is_empty())
             .collect::<Vec<_>>()
             .join(" ")
             .to_ascii_lowercase(),
@@ -216,6 +219,14 @@ mod tests {
         // Spacing and case do not matter.
         let messy = format!("  {}\n", words.to_uppercase().replace(' ', "\n  "));
         assert_eq!(key_from_words(&messy).unwrap().as_str(), KEY);
+        // So does the numbered list copied from a kit.
+        let numbered = words
+            .split(' ')
+            .enumerate()
+            .map(|(i, word)| format!("{:02}{word}", i + 1))
+            .collect::<Vec<_>>()
+            .concat();
+        assert_eq!(key_from_words(&numbered).unwrap().as_str(), KEY);
         // The original 32-character key is accepted as it is.
         assert_eq!(key_from_words(KEY).unwrap().as_str(), KEY);
         // 24 words are refused.

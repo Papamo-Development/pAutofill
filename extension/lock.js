@@ -114,7 +114,9 @@
   async function recoveryKey(input) {
     const value = input.trim();
     if (value.length === 32 && !/\s/.test(value)) return value;
-    const words = value.toLowerCase().split(/\s+/);
+    // Anything but letters separates words, so the numbered list copied from a kit
+    // ("01view02rocket…") reads as well as words typed with spaces.
+    const words = value.toLowerCase().split(/[^a-z]+/).filter(Boolean);
     if (words.length !== 12) return null;
     const list = await (await fetch(api.runtime.getURL("english.json"))).json();
     const indexes = words.map(word => list.indexOf(word));

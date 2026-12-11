@@ -4,12 +4,15 @@
 const api=globalThis.browser??chrome;
 const el=id=>document.getElementById(id);
 const next=new URLSearchParams(location.search).get("next");
+// Opened in a tab to choose the recovery kit; see the kit button below.
+const kitTab=new URLSearchParams(location.search).has("kit");
 // Only this extension's own pages.
 const target=["popup.html","setup.html","email.html"].includes(next?.split("?")[0]) ? next : "popup.html";
 const forms={"sign-in":el("sign-in"),"unlock":el("unlock"),"recovery":el("recovery")};
 async function route(){
   const page=await pautofillLock.page();
-  if(!page){location.replace(target);return;}
+  // The tab opened only to choose the kit closes once it is done.
+  if(!page){if(kitTab)window.close();else location.replace(target);return;}
   for(const [name,form] of Object.entries(forms))form.hidden=name!==page;
   if(page==="sign-in"){
     const {lastUsername}=await api.storage.local.get("lastUsername");
@@ -19,7 +22,7 @@ async function route(){
     const id=await pautofillLock.who();
     el("unlock-password").placeholder=id?"Password for "+id.username:"Password";
     el("unlock-password").focus();
-  }else el("words").focus();
+  }else (kitTab?el("kit"):el("words")).focus();
 }
 // Runs a form's action with its button busy, and shows what went wrong under the fields.
 function act(form,button,error,action){
@@ -50,7 +53,18 @@ act(forms.recovery,"recovery-button","recovery-error",async()=>{
   await pautofillLock.addKey(el("words").value);
   el("words").value="";
 });
-el("kit").onclick=()=>el("kit-file").click();
+// Firefox closes its toolbar popup when a file chooser opens, taking the chooser with it, so
+// there the kit is chosen from this page in a tab.
+const inPopup=()=>api.extension?.getViews?.({type:"popup"})?.includes(window) ?? !location.search;
+const firefox=typeof api.runtime.getBrowserInfo==="function";
+el("kit").onclick=async()=>{
+  if(firefox && inPopup()){
+    await api.tabs.create({url:api.runtime.getURL("lock.html?kit=1")});
+    window.close();
+    return;
+  }
+  el("kit-file").click();
+};
 el("kit-file").onchange=async()=>{
   const file=el("kit-file").files[0];
   el("kit-file").value="";

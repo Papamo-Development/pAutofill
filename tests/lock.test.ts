@@ -79,6 +79,10 @@ const restart = () => { areas.session = new Map(); };
 test("recovery words become the archive key", async () => {
   expect(await lock.recoveryKey(words)).toBe("0".repeat(32));
   expect(await lock.recoveryKey("abandon ".repeat(12).trim())).toBeNull();
+  // The numbered list copied from a kit.
+  const numbered = words.split(" ").map((w, i) => String(i + 1).padStart(2, "0") + w).join("");
+  expect(await lock.recoveryKey(numbered)).toBe("0".repeat(32));
+  expect(await lock.recoveryKey("01. abandon\n02 abandon " + "abandon ".repeat(9) + "12about")).toBe("0".repeat(32));
 });
 
 test("signing in keeps the login under the password, never the password itself", async () => {
