@@ -377,7 +377,15 @@ fn own_bundle() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
     // …/pAutofill.app/Contents/MacOS/pautofill
     let app = exe.parent()?.parent()?.parent()?.to_path_buf();
-    if app.extension()? != "app" || app.starts_with("/Volumes") {
+    // A copy pAutofill cannot replace: one opened from its disk image, which is read-only, or
+    // one macOS runs from a hidden read-only folder after it was opened straight from Downloads
+    // (App Translocation). Copies on other drives under /Volumes update like any other; the
+    // write check below turns away the read-only ones.
+    if app.extension()? != "app"
+        || app
+            .components()
+            .any(|part| part.as_os_str() == "AppTranslocation")
+    {
         return None;
     }
     let folder = app.parent()?;
