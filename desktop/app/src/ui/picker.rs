@@ -520,15 +520,54 @@ pub fn logo() -> std::sync::Arc<Image> {
     .clone()
 }
 
+/// The shortcut while locked: Touch ID or Windows Hello, where they unlock, then the picker
+/// over the app in front. Only the Papamo password left, the shortcut opens the lock screen.
+fn unlock_then_open(cx: &mut App) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    // One question at a time, however often the shortcut is pressed.
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    let Some(service) = cx.try_global::<crate::Service>().map(|s| s.0.clone()) else {
+        return;
+    };
+    let system = matches!(
+        service.snapshot().unlock_with,
+        crate::backend::UnlockWith::System
+    );
+    let quick = service.settings().quick_unlock && platform::quick_unlock().is_some();
+    let can_ask = (system && platform::can_confirm_owner()) || quick;
+    if !can_ask {
+        super::settings::show(cx);
+        return;
+    }
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let reason = if cfg!(target_os = "macos") {
+        "show your codes"
+    } else {
+        "Unlock pAutofill"
+    };
+    // With a Papamo account only Touch ID is asked; the password belongs on the lock screen.
+    let answer = platform::confirm_owner(reason, !system);
+    cx.spawn(async move |cx| {
+        let confirmed = answer.await.unwrap_or(false);
+        ASKING.store(false, Ordering::SeqCst);
+        if confirmed {
+            service.unlock_by_system();
+            cx.update(toggle);
+        }
+    })
+    .detach();
+}
+
 pub fn toggle(cx: &mut App) {
     if cx.try_global::<Open>().is_some_and(|open| open.0.is_some()) {
         dismiss(cx);
         return;
     }
-    // Locked: the shortcut opens the lock screen instead, and nothing is shown.
     if let Some(service) = cx.try_global::<crate::Service>() {
         if service.0.locked() && std::env::var_os("PAUTOFILL_DEMO").is_none() {
-            super::settings::show(cx);
+            unlock_then_open(cx);
             return;
         }
         service.0.touch();
