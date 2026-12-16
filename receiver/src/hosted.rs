@@ -412,6 +412,22 @@ async fn vault_write(
     };
     let mut db = app.db.lock();
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let fence = tx.query_row(
+        "SELECT f.pending,f.writer FROM authenticator_rekeys f JOIN accounts a ON a.subject=f.subject WHERE a.owner=?",
+        [v.id], |row| Ok((row.get::<_,bool>(0)?, row.get::<_,String>(1)?)),
+    ).optional()?;
+    if let Some((pending, writer)) = fence {
+        let supplied = h
+            .get("x-pvault-writer")
+            .map(|h| h.as_bytes())
+            .unwrap_or_default();
+        if pending {
+            return Err(StatusCode::LOCKED.into());
+        }
+        if !bool::from(writer.as_bytes().ct_eq(supplied)) {
+            return Err(StatusCode::PRECONDITION_FAILED.into());
+        }
+    }
     if v.current(&tx)?.0 != revision {
         return Err(StatusCode::CONFLICT.into());
     }

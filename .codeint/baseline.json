@@ -1,0 +1,5866 @@
+{
+  "schema_version": 2,
+  "source_sets": {
+    "production": {
+      "cognitive_complexity": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "07b20ec129daf396",
+            "content": "b9324aeafc6dce15",
+            "body": "b8c2371e30321940",
+            "paths": [
+              "2d2c70312d766074"
+            ],
+            "before": "d81f9f68f2db7ff6",
+            "after": "c857742cbde5ca1c",
+            "line": 1004
+          },
+          {
+            "id": "0c959e57cdc31fc7",
+            "content": "d20e050f3bdd3f77",
+            "body": "1b62eda81961df93",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "0adf69e7e4c25ebc",
+            "line": 192
+          },
+          {
+            "id": "12cb1f593a8a1e76",
+            "content": "faf81471ff2c0bb0",
+            "body": "ac173029eba16341",
+            "paths": [
+              "2d2c70312d766074"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "cf97a7777291d0f8",
+            "line": 563
+          },
+          {
+            "id": "152454eb2b02be89",
+            "content": "48bc85e619c1c625",
+            "body": "aed72a7c23886c7c",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "569f0f14aa289839",
+            "after": "57516f097ce98127",
+            "line": 38
+          },
+          {
+            "id": "1569cf8790160ee6",
+            "content": "8b4b26dbfb4fcffb",
+            "body": "dbbadaa50627daa9",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "d249c71a403eb06f",
+            "line": 1786
+          },
+          {
+            "id": "1741b4b2bf1423e5",
+            "content": "3b9ac2eb5ad1be97",
+            "body": "5a3d07702ac9f7bd",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "6e8d2a5a2278fc76",
+            "after": "b2f39a7a39c63c5b",
+            "line": 258
+          },
+          {
+            "id": "17fee36499f11ea2",
+            "content": "0748d3d9c41b79d6",
+            "body": "af009e09060cba85",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "4de19ad4ee0d34ec",
+            "after": "60f794cff05dcd89",
+            "line": 172
+          },
+          {
+            "id": "19a96817e0074443",
+            "content": "515dcc521acc9b91",
+            "body": "2a851ceeed4e11f8",
+            "paths": [
+              "26ea444f7abcef34"
+            ],
+            "before": "a36dc04f8396000b",
+            "after": "a2a522b23d77224b",
+            "line": 560
+          },
+          {
+            "id": "1b6f9ed2984decca",
+            "content": "075387c733387416",
+            "body": "85e19c1b2423cb32",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "5ad9be610c83115f",
+            "after": "c857742cbde5ca1c",
+            "line": 167
+          },
+          {
+            "id": "1ca7af18744c23d5",
+            "content": "9cf3679c121bc023",
+            "body": "d3aee9a7ec4ce393",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "4c0d52a2cd060a15",
+            "after": "b445e0425143875c",
+            "line": 299
+          },
+          {
+            "id": "1f01a10229b2f0a3",
+            "content": "ccc80fa1c61a3c3a",
+            "body": "69027503f47a0181",
+            "paths": [
+              "b3ca771029b55782"
+            ],
+            "before": "d75799944aa26d5c",
+            "after": "f52362c352edcf35",
+            "line": 150
+          },
+          {
+            "id": "2d3c32bc1ba1d485",
+            "content": "529d5c7ef1ba7b8d",
+            "body": "5d8bf23c7f72cb8f",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "b935dc806b406e21",
+            "after": "4f536820f70fd775",
+            "line": 2284
+          },
+          {
+            "id": "2f1bd0cfe3c6551b",
+            "content": "4a5267686e7a4d84",
+            "body": "8eafd994b9338b7d",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "cb13014801e9d357",
+            "line": 951
+          },
+          {
+            "id": "388a387d507e65c1",
+            "content": "bb49448195b3904d",
+            "body": "79b4de3a748d0d60",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "94dd6538516a7dbc",
+            "after": "64be90574aee4deb",
+            "line": 410
+          },
+          {
+            "id": "3c747a6ddf8b673f",
+            "content": "61a77cb44c49898c",
+            "body": "d54811af49662b9d",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "d8b42b601fd5fb62",
+            "line": 166
+          },
+          {
+            "id": "3eddfff57cac4e94",
+            "content": "c34d935eb461e352",
+            "body": "32f74511403a05ff",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "a261be50c9493754",
+            "after": "003d8630726e1ba8",
+            "line": 202
+          },
+          {
+            "id": "3f7f477e79b0eeaa",
+            "content": "2f33a02d4013dae5",
+            "body": "92c30e1564f4c2e8",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "c88dbbb1eecf9d0d",
+            "line": 9759
+          },
+          {
+            "id": "45fef10dc6735612",
+            "content": "192c24f2a2f8a349",
+            "body": "09b5f0e52cbe1b8d",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "775af85ab348ac88",
+            "line": 46
+          },
+          {
+            "id": "470ccdf245d61e26",
+            "content": "ee6120a2c25bc80b",
+            "body": "c350636a882c0266",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "69d3e5da641ce48d",
+            "line": 632
+          },
+          {
+            "id": "47562ee6d573b144",
+            "content": "ae164632963797e5",
+            "body": "8f346c15e8de4b93",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "48a1cbe6a2587445",
+            "after": "0d4e4bb3d4edb444",
+            "line": 235
+          },
+          {
+            "id": "50633cfc8b5e5a86",
+            "content": "81efc15339d262a8",
+            "body": "4ec42dd2525310c6",
+            "paths": [
+              "60060f54350b62ef"
+            ],
+            "before": "a6231d76d69e1020",
+            "line": 41
+          },
+          {
+            "id": "5082a138cc4af694",
+            "content": "76cd3ddecfee6513",
+            "body": "6ee68f865cab44c3",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "1f1f5a56fd12fba6",
+            "line": 181
+          },
+          {
+            "id": "5c37925919e0603c",
+            "content": "af424d785059f77d",
+            "body": "43a7ad159ef86f04",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "de5bc808831ceb2b",
+            "line": 88
+          },
+          {
+            "id": "5cbee24e3df014ad",
+            "content": "488076af1282fcf1",
+            "body": "84156cb6267ae094",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 397
+          },
+          {
+            "id": "5d58a3852d409aed",
+            "content": "330b8ba498ad1905",
+            "body": "b03118ce6097e9be",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "9dd661efeb896796",
+            "line": 20
+          },
+          {
+            "id": "5ea122106b5f76e0",
+            "content": "5875e1edbfc715bf",
+            "body": "fcca86ab94cdfa1e",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 128
+          },
+          {
+            "id": "64f76c860efe9ec5",
+            "content": "c20605e973be204d",
+            "body": "29204d5127fc404b",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "8a1518b9ecf94767",
+            "after": "c857742cbde5ca1c",
+            "line": 2446
+          },
+          {
+            "id": "6b3413264ffd2470",
+            "content": "87a57cb329002942",
+            "body": "a27e1e124a364c83",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c7c5411fd5502ea8",
+            "after": "211ead25ae818d7f",
+            "line": 9906
+          },
+          {
+            "id": "720fba18038cf17a",
+            "content": "c66e77e125a21218",
+            "body": "a41734239514bca7",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "a8f77713201dfe2d",
+            "line": 41
+          },
+          {
+            "id": "726a8c94e8da1b79",
+            "content": "ea2b935af9bd8329",
+            "body": "4ad4c0f6c36446f8",
+            "paths": [
+              "25dff37b7ee52b70"
+            ],
+            "before": "af96c001f14c8312",
+            "line": 160
+          },
+          {
+            "id": "75358b1d434a64a1",
+            "content": "f7da8bf2c607f667",
+            "body": "9f818d4b2ff5eeea",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "d8b42b601fd5fb62",
+            "after": "df80b34fdb379f15",
+            "line": 263
+          },
+          {
+            "id": "7b0660178db5af6b",
+            "content": "7d9b6e74b4ecbad2",
+            "body": "38802adbd49898ae",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "1611a0e8b4c1ab46",
+            "after": "c857742cbde5ca1c",
+            "line": 196
+          },
+          {
+            "id": "a06e661871863c37",
+            "content": "6148c80a22b3f650",
+            "body": "7cf092680e53dea8",
+            "paths": [
+              "3881eb1ad002aed9"
+            ],
+            "before": "89797e36a55ab536",
+            "after": "c857742cbde5ca1c",
+            "line": 111
+          },
+          {
+            "id": "aefa903f60b1ac1c",
+            "content": "f23837f719d86377",
+            "body": "fe34e426d75c6027",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "b084799230294d83",
+            "after": "239e8852d1a42bc9",
+            "line": 56
+          },
+          {
+            "id": "b24a7a11afd49d55",
+            "content": "38bd807fb8c4a638",
+            "body": "6efa49612b5946c0",
+            "paths": [
+              "0524bb94d61a2c89"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 377
+          },
+          {
+            "id": "b42d6f0c76e7549f",
+            "content": "a2226729101b5ba0",
+            "body": "5e1de6bb47037d0c",
+            "paths": [
+              "0b8e42be09a8d56d"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 310
+          },
+          {
+            "id": "b4bec40517d19faf",
+            "content": "a8b7b826e31cb8f2",
+            "body": "ad99ec5aa779c596",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "5707dbc57d8f5825",
+            "line": 232
+          },
+          {
+            "id": "c2840b3f770ce3b0",
+            "content": "4888e578740dd97c",
+            "body": "435ecdb0bbc80085",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "5682c90397b86c14",
+            "line": 31
+          },
+          {
+            "id": "c394095dcb758eb9",
+            "content": "f5bdfbdb8e0d4a19",
+            "body": "b3e2e1e3338a9b6a",
+            "paths": [
+              "0ce7bfbdb04ab326"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "82061fc140228d5b",
+            "line": 172
+          },
+          {
+            "id": "c988b388cf38fb83",
+            "content": "b1d43359f4ad39f7",
+            "body": "67371bd48962b879",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "6dbbb4c9ee9527fd",
+            "after": "e2dc3ed2f8e3f94e",
+            "line": 42
+          },
+          {
+            "id": "cf683d1437e867b8",
+            "content": "f50c10171750f3ed",
+            "body": "b345ae01a895b4a1",
+            "paths": [
+              "31850a62e3d594f5"
+            ],
+            "before": "79a8e6eb1ea1b3df",
+            "after": "73f03185872ad321",
+            "line": 159
+          },
+          {
+            "id": "d2fc6ae3ae2534b0",
+            "content": "fb95bfb94075095f",
+            "body": "2f11d73e5d474b23",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "70fc284ddb658a65",
+            "after": "bb821228528867fd",
+            "line": 144
+          },
+          {
+            "id": "e04015b34fc7932a",
+            "content": "1cd6311b735ef357",
+            "body": "79de2436d17679ee",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "4e2b54730d7edf20",
+            "line": 58
+          },
+          {
+            "id": "e269e1c52c0afbd2",
+            "content": "94653398788921e9",
+            "body": "98c9b027f0c7cb2d",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "d19ede3ba0cb48b1",
+            "line": 89
+          },
+          {
+            "id": "e6bc8bef902a9940",
+            "content": "04c8b31a3acf8c73",
+            "body": "0f76274386e07e3a",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "901d40b393c3f951",
+            "after": "8d214effbcc358c4",
+            "line": 252
+          },
+          {
+            "id": "e8392952852064c3",
+            "content": "20e33dab39bdff06",
+            "body": "b89bc7904879a64a",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "8bbea61183f42d6b",
+            "after": "d0d4c5295de26020",
+            "line": 273
+          },
+          {
+            "id": "e99a10701db69587",
+            "content": "1fa0836f803d9b4d",
+            "body": "f56609ce01b5c950",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "377b0cc756119361",
+            "line": 674
+          },
+          {
+            "id": "e9cac08e697e0731",
+            "content": "be1603167d339560",
+            "body": "d577a1a87df3c0e4",
+            "paths": [
+              "9d30b2f94f4f5065"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "952a73069a0a7486",
+            "line": 106
+          },
+          {
+            "id": "ea5d28ad6e1672cc",
+            "content": "1404f20ccc0fdf0d",
+            "body": "260f92926e1d5906",
+            "paths": [
+              "b3ca771029b55782"
+            ],
+            "before": "68fd0a3515def41a",
+            "after": "f7b95b6958852665",
+            "line": 228
+          },
+          {
+            "id": "ee7edf30416eec2e",
+            "content": "d59d05cd5c061b74",
+            "body": "74d385014bcf77e5",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "a4fd59762477f468",
+            "line": 596
+          },
+          {
+            "id": "f2998192b4b4af3d",
+            "content": "885d1d8ac200b230",
+            "body": "4c83a50d8abb06e6",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "617f14e4cf76a768",
+            "after": "8bbb21febc227de5",
+            "line": 2115
+          },
+          {
+            "id": "fc22b16e97797f1d",
+            "content": "b75581ba21544159",
+            "body": "f8b733eaa2e2282b",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "14733bccecb5c608",
+            "line": 638
+          },
+          {
+            "id": "fe9a7dfa077cb873",
+            "content": "b5309537f88e5988",
+            "body": "395f31aefe22724a",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "2b3e3883ad642b4b",
+            "line": 780
+          }
+        ]
+      },
+      "duplication": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "0580d7ed1209b170",
+            "content": "536aa0d1865749e9",
+            "body": "564db54fa25a9aaf",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "7cacfeda7e88d49c",
+            "after": "2f4c44df62a9d7e0",
+            "line": 912,
+            "clone_lines": [
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 832680002857540684
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 5107265127062620593
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 7034372586816252808
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 7922165121410031718
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 10180941536375218028
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 13847930502051308956
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 16029820135164440581
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 12765230991508091212
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 16029820135164440581
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 3,
+                "content": 12765230991508091212
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 3,
+                "content": 12833057748487791161
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 3,
+                "content": 14852378635391843904
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 3,
+                "content": 17833000943997542478
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 4,
+                "content": 12833057748487791161
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 4,
+                "content": 14852378635391843904
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 4,
+                "content": 17833000943997542478
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 143,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 144,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 147,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 148,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "07123b2cdd1dccaf",
+            "content": "e8e30144b81edc94",
+            "body": "7edd09a44bf46b7d",
+            "paths": [
+              "9d30b2f94f4f5065",
+              "b3ca771029b55782"
+            ],
+            "before": "e3738a29d8e49ee7",
+            "after": "c18405daf1c2be67",
+            "line": 143,
+            "clone_lines": [
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 4321564706316936214
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 5618820709748811820
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 8592860305172780620
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 9291935000531855437
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 9693359541904270970
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 10398523551485808909
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 11574605251523155062
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 12661835835708644452
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 12999211061634102799
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 13003609879671718372
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 13168567439208617573
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 16207396429855093393
+              },
+              {
+                "path": 11326749846683996261,
+                "occurrence": 1,
+                "content": 17669962692976902128
+              },
+              {
+                "path": 12955298189387585410,
+                "occurrence": 1,
+                "content": 4321564706316936214
+              },
+              {
+                "path": 12955298189387585410,
+                "occurrence": 1,
+                "content": 8909753038841589222
+              },
+              {
+                "path": 12955298189387585410,
+                "occurrence": 1,
+                "content": 10223172634565724908
+              },
+              {
+                "path": 12955298189387585410,
+                "occurrence": 1,
+                "content": 10380941603236738091
+              },
+              {
+                "path": 12955298189387585410,
+                "occurrence": 1,
+                "content": 12046405212368514891
+              },
+              {
+                "path": 12955298189387585410,
+                "occurrence": 1,
+                "content": 12366488808044522485
+              },
+              {
+                "path": 12955298189387585410,
+                "occurrence": 1,
+                "content": 15402452891419548800
+              }
+            ]
+          },
+          {
+            "id": "131985be3d5a35c9",
+            "content": "b75a3e24894e815f",
+            "body": "a29725f10e4efb51",
+            "paths": [
+              "b35a3e722ffd9506",
+              "fef7a6a2f7d89972"
+            ],
+            "before": "79b1d39246cd68a1",
+            "after": "b8d6a127146fb5e6",
+            "line": 127,
+            "clone_lines": [
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 2947592030273438808
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 4256477657683320693
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 6928251695633102824
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 7105886669815244876
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 11587607439803037324
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 12940517887735696757
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 17427429092706728353
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 3,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 3,
+                "content": 14493474364229449156
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 31,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 1,
+                "content": 3934193076826934994
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 1,
+                "content": 10373624622002775261
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 1,
+                "content": 10456260602676327429
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 1,
+                "content": 13117708968259374354
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 1,
+                "content": 13784574025267627751
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 1,
+                "content": 17523206047987720123
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 1,
+                "content": 17957395313381126874
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 2,
+                "content": 14493474364229449156
+              },
+              {
+                "path": 18372336423754307954,
+                "occurrence": 12,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "3498389982ceff4e",
+            "content": "edcdbab7a927f3f5",
+            "body": "5e4a6303d70cca37",
+            "paths": [
+              "1caaed801d7d51c3",
+              "31850a62e3d594f5"
+            ],
+            "before": "a36cf9b6175b079e",
+            "after": "8d4a8d2572dd506f",
+            "line": 174,
+            "clone_lines": [
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 401225464273938485
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 436981954626976012
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 753900399377633258
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 1837350695514223838
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 2436665025755079392
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 2681505668874151613
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 3929903808030249155
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 5213640389098505567
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 8682941846737344439
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 11364171094649018028
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 11495899595643122552
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 11632134255902652520
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 11778811878240759898
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 1,
+                "content": 15116005242135313352
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 23,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 24,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 25,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 26,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2065724513609142723,
+                "occurrence": 27,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 436981954626976012
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 753900399377633258
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 1837350695514223838
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 2436665025755079392
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 2681505668874151613
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 5213640389098505567
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 8662627333115872866
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 8682941846737344439
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 11364171094649018028
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 11632134255902652520
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 13829818557074028544
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 15116005242135313352
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 1,
+                "content": 16215476393232792696
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 3,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 4,
+                "content": 3929903808030249155
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 40,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 41,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 42,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 43,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3568269699606484213,
+                "occurrence": 44,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "3db379cf6a0dabbd",
+            "content": "81044305fbd53d40",
+            "body": "b9c9078a6434400e",
+            "paths": [
+              "26ea444f7abcef34"
+            ],
+            "before": "b0a62676c6cb7bf7",
+            "after": "7c97339d2d32a8f2",
+            "line": 1284,
+            "clone_lines": [
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 1932236561589419379
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 3479411620173703255
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 4735385264509550267
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 6335808923171337651
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 7777591058018674779
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 11010204653277812790
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 12374461440738659771
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 14088951570093788129
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 1,
+                "content": 14766748605003461351
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 2,
+                "content": 11010204653277812790
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 3,
+                "content": 11010204653277812790
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 4,
+                "content": 11010204653277812790
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 9,
+                "content": 3065521399127083520
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 10,
+                "content": 3065521399127083520
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 11,
+                "content": 3065521399127083520
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 12,
+                "content": 3065521399127083520
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 143,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 144,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 145,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2804128826143862580,
+                "occurrence": 146,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "4481de26f717d1e8",
+            "content": "9e8cc0590f31175b",
+            "body": "e50839e1b481ba49",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "4ee91f386cc68ef5",
+            "after": "d661c547a80b50c8",
+            "line": 999,
+            "clone_lines": [
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 600272540127251081
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 1143259114566216174
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 1530290215747415026
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 4664015798249457494
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 6781859954873717364
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 7964794675028262281
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 8534550205820546384
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 8629064404197951265
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 11302093126023453379
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 13148383890883118286
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 13665665311055863127
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 14471942238436627173
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 16836868837586019866
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 17111525651783323337
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 17574488860818283690
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 17838316727508843469
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 6,
+                "content": 5238006027242428025
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 8,
+                "content": 5238006027242428025
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 9,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 11,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 159,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 161,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "4a40345c76516a94",
+            "content": "d25c5bc5b6ea85c8",
+            "body": "5ecbc8d156988b6d",
+            "paths": [
+              "771e66aeb943ad54",
+              "dcf0ac90a86e976d"
+            ],
+            "before": "01c3d38b25e71f31",
+            "after": "f91de4d3f29b8a49",
+            "line": 92,
+            "clone_lines": [
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 1415707172209396445
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 2084569407820336589
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 2481991813242103782
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 9584037181841295796
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 13322719101131847673
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 13784574025267627751
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 14493474364229449156
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 17523206047987720123
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 2,
+                "content": 346846705400606081
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 2,
+                "content": 10841700023864968819
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 6,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 1467645130013714676
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 2084569407820336589
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 2960266284528457022
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 4013813865047523269
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 5057359197305683644
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9584037181841295796
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9902967676017279336
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 14935395831253465241
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 2,
+                "content": 1415707172209396445
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 4,
+                "content": 14493474364229449156
+              }
+            ]
+          },
+          {
+            "id": "5ea7c11f1c1f2bc4",
+            "content": "7b87cd8e6234798b",
+            "body": "2e05ef0da1de9422",
+            "paths": [
+              "883c00e9f1311893",
+              "adb167592d3d7090"
+            ],
+            "before": "69a652449f5005bc",
+            "after": "fd6c604ff15e5adc",
+            "line": 117,
+            "clone_lines": [
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 2727122599404727628
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 2989428017722648837
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 4983341611305472017
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 7531367198613895490
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 9018409860721227373
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 9337480176002633703
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 12429928613893234497
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 12720482857411596820
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 15622203447768420317
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 1,
+                "content": 17854846095610769742
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 2,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 3,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 9816722292534745235,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 2999527568679710664
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 5213078036614456431
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 5334926660139798874
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 9314711943179791455
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 12655983336289765309
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 12848122103094111287
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 13041062411300881648
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 13859209099303707634
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 1,
+                "content": 16848156346736322502
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 15,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 16,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 12515898472148070544,
+                "occurrence": 17,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "679848e5640f354c",
+            "content": "a9396acae0dee784",
+            "body": "d55c124e26a59513",
+            "paths": [
+              "771e66aeb943ad54",
+              "860daeccec30e993"
+            ],
+            "before": "15a86b1f37e1e81b",
+            "after": "d712f2e41e567d52",
+            "line": 174,
+            "clone_lines": [
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 2084569407820336589
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 2481991813242103782
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 5213078036614456431
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 9783937024208687965
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 1,
+                "content": 13322719101131847673
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 2,
+                "content": 346846705400606081
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 2,
+                "content": 12030555010642257740
+              },
+              {
+                "path": 8583410840433306964,
+                "occurrence": 6,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 1515856483514565022
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 2999527568679710664
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 3088132369736979529
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 6845412360154384576
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 9452350125532769131
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 12361602365679842526
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 22,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "75742d677d1059b4",
+            "content": "2c4cc50ab7413117",
+            "body": "a42b8d942649b819",
+            "paths": [
+              "1d648544d52efb19",
+              "860daeccec30e993"
+            ],
+            "before": "220ce036490124ef",
+            "after": "44b60d84fc9cb79c",
+            "line": 132,
+            "clone_lines": [
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 365003180326022716
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 1856097998454956635
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 4970294143748254796
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 5003761224546993651
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 5684250486948493767
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7209083382703293230
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 11096081666745701615
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 13784574025267627751
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 3,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 13,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 1515856483514565022
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 2982404250436299945
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 2999527568679710664
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 4706980785727873027
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 9026739848877605760
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 9452350125532769131
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 9884620718493894107
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 12361602365679842526
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 16077046929601915624
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 22,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "75c3b620de0c6848",
+            "content": "438d4f85db837d98",
+            "body": "197d89d3bd2d6453",
+            "paths": [
+              "860daeccec30e993",
+              "bcc607249f763956"
+            ],
+            "before": "9ec528100a4aca43",
+            "after": "2995e96bf4058c0a",
+            "line": 172,
+            "clone_lines": [
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 1515856483514565022
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 2999527568679710664
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 3088132369736979529
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 4706980785727873027
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 6845412360154384576
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 9452350125532769131
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 9884620718493894107
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 1,
+                "content": 12361602365679842526
+              },
+              {
+                "path": 9659568970938771859,
+                "occurrence": 22,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2722465546119494880
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2982404250436299945
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2999527568679710664
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 6845412360154384576
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 10970244350429564925
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 11227176852992746458
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13784574025267627751
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 2,
+                "content": 2989428017722648837
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 10,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "78fceb47065aaad1",
+            "content": "b8cea2a5b6b23730",
+            "body": "009030f130118839",
+            "paths": [
+              "1eb2b281a1958b25",
+              "bcc607249f763956"
+            ],
+            "before": "16850e9e3ee59548",
+            "after": "6cee5a4ccf39ce59",
+            "line": 26,
+            "clone_lines": [
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 517495389464515624
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 2590936716628979720
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 3635714209175343436
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 6845412360154384576
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 11206649715918966339
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 15952449275595784348
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2362775657949910326
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2590936716628979720
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3246242598905420840
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 7317018494707245812
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 11346288098427551048
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13396022714399393747
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13433130193394470383
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 7,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "805517fddb5d205b",
+            "content": "46bea5af749d4332",
+            "body": "6ead502f730b1cd1",
+            "paths": [
+              "2c9133fe455aa436",
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "552c97e8f14bfe07",
+            "after": "a7a6fdb56e7e527e",
+            "line": 28,
+            "clone_lines": [
+              {
+                "path": 3211405176470152246,
+                "occurrence": 1,
+                "content": 352389228689132466
+              },
+              {
+                "path": 3211405176470152246,
+                "occurrence": 1,
+                "content": 5575782486236004752
+              },
+              {
+                "path": 3211405176470152246,
+                "occurrence": 1,
+                "content": 11324301902981928314
+              },
+              {
+                "path": 3211405176470152246,
+                "occurrence": 1,
+                "content": 14980801908880986296
+              },
+              {
+                "path": 3211405176470152246,
+                "occurrence": 1,
+                "content": 16069691493405017838
+              },
+              {
+                "path": 3211405176470152246,
+                "occurrence": 1,
+                "content": 18081336084926588992
+              },
+              {
+                "path": 5448011999234307863,
+                "occurrence": 1,
+                "content": 3703973588328016002
+              },
+              {
+                "path": 5448011999234307863,
+                "occurrence": 1,
+                "content": 5575782486236004752
+              },
+              {
+                "path": 5448011999234307863,
+                "occurrence": 1,
+                "content": 6711996106765834209
+              },
+              {
+                "path": 5448011999234307863,
+                "occurrence": 1,
+                "content": 10736261094127151926
+              },
+              {
+                "path": 5448011999234307863,
+                "occurrence": 1,
+                "content": 15379136689758559153
+              },
+              {
+                "path": 5448011999234307863,
+                "occurrence": 6,
+                "content": 11324301902981928314
+              }
+            ]
+          },
+          {
+            "id": "836ba1a727174168",
+            "content": "c4dc8e25ce503b25",
+            "body": "01f08d52d9736b6f",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "dee53eea3635d5b8",
+            "after": "c826afbe8776cf9f",
+            "line": 9986,
+            "clone_lines": [
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 329384226160579320
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 380249398644162621
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 614204952945194531
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 619892090312514147
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 3219993384389869799
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 4534722530915019262
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 4646687911493413882
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 14269701298372061555
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 329384226160579320
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 614204952945194531
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 4534722530915019262
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 4646687911493413882
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 246,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 256,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "90caf145d5d134d9",
+            "content": "d7cb8ccbaa3cc960",
+            "body": "8783df7f0d3a3512",
+            "paths": [
+              "375f2b03406d4126"
+            ],
+            "before": "d2a97db08fa916cf",
+            "after": "87e063484d28c251",
+            "line": 56,
+            "clone_lines": [
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 1104925951016762733
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 2130675565161492525
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 2902638581420398101
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 3184205714073863679
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 3516261094331162525
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 8037541918567689185
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 11724209093682834624
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 16752634207133628931
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 17963512340058881822
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 3559203248713340465
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 3,
+                "content": 11724209093682834624
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 3,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 5,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 6,
+                "content": 3559203248713340465
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 6,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 25,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 26,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 27,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "955c77eb0243493a",
+            "content": "1b7b844b6689bf1c",
+            "body": "14928143b6149392",
+            "paths": [
+              "375f2b03406d4126"
+            ],
+            "before": "e6a124deaded4d84",
+            "after": "ef003276d83d314a",
+            "line": 342,
+            "clone_lines": [
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 684043801174124536
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 748700726850585298
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 762623568726361628
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 3604958625972444196
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 5774473049166376032
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 6234280487272766625
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 7893671025617194914
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 8222890021072103164
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 9827936178471655834
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 9960775958804452148
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 10310779187906849541
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 12404205236846388840
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 17559827595028657552
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 684043801174124536
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 5774473049166376032
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 6234280487272766625
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 7893671025617194914
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 9960775958804452148
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 12404205236846388840
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 13471856687426861516
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 7,
+                "content": 1550696388176199600
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 8,
+                "content": 1550696388176199600
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 11,
+                "content": 614204952945194531
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 12,
+                "content": 614204952945194531
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 16,
+                "content": 4221963916884699870
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 17,
+                "content": 4221963916884699870
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 18,
+                "content": 4221963916884699870
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 19,
+                "content": 4221963916884699870
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 33,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 35,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "9d9aa3bcab91449b",
+            "content": "9118b02f5383cea2",
+            "body": "c47b50421987b738",
+            "paths": [
+              "375f2b03406d4126"
+            ],
+            "before": "b3f80f4534a3a346",
+            "after": "62a1f70d7e07c307",
+            "line": 26,
+            "clone_lines": [
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 614204952945194531
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 1550696388176199600
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 3559203248713340465
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 3767187892763413822
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 6792234815902653021
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 7251480290128023805
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 9871507941366110526
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 10561441911216784473
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 11164810528942350334
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 12250009056869184907
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 12979578146916709237
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 13095065324219071256
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 13545753154116378272
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 16248125567688758422
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 16312784555889696979
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 614204952945194531
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 6792234815902653021
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 7251480290128023805
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 9871507941366110526
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 12250009056869184907
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 12979578146916709237
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 13095065324219071256
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 13545753154116378272
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 16248125567688758422
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 16312784555889696979
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 3,
+                "content": 1550696388176199600
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 3,
+                "content": 3559203248713340465
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 3,
+                "content": 4221963916884699870
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 3,
+                "content": 10561441911216784473
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 5,
+                "content": 614204952945194531
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 6,
+                "content": 614204952945194531
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 6,
+                "content": 4221963916884699870
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 12,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "a94e7e0000db7f53",
+            "content": "c7d3446b9921f3c4",
+            "body": "934437299c879fbd",
+            "paths": [
+              "1d648544d52efb19",
+              "bcc607249f763956",
+              "dcf0ac90a86e976d"
+            ],
+            "before": "d4635d4bf3ae81ca",
+            "after": "afb27f1276a46436",
+            "line": 98,
+            "clone_lines": [
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 2839125127936499628
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 6402172756306127318
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7072334805269609593
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7366161222134072984
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 12574664975106569204
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14815657571861377622
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 17550329283704436967
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2362775657949910326
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2590936716628979720
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3246242598905420840
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 7317018494707245812
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 8763130501695299326
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13396022714399393747
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13433130193394470383
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 7,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 1467645130013714676
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 5057359197305683644
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9783937024208687965
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9902967676017279336
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12030555010642257740
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12178943919704061680
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 14935395831253465241
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 18131765976737548589
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "af08d4081abc4caa",
+            "content": "1eab3eff451e7a00",
+            "body": "8d1ff33c3bcf1ce6",
+            "paths": [
+              "375f2b03406d4126"
+            ],
+            "before": "f0c1caa15d6f44c1",
+            "after": "d2a97db08fa916cf",
+            "line": 47,
+            "clone_lines": [
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 1886353018295977045
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 2874297595197706787
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 6159334699982586141
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 7918394331674910498
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 8739210553251704600
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 9198807202262395008
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 9434213346664018160
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 10206774261303890235
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 10742028789005928595
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 13924678067774604520
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 15170474387638422098
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 15319177252313403207
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 15337846494416608508
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 1,
+                "content": 17799385541650862176
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 2,
+                "content": 9434213346664018160
+              },
+              {
+                "path": 3989955087839346982,
+                "occurrence": 3,
+                "content": 6159334699982586141
+              }
+            ]
+          },
+          {
+            "id": "baa04953f3bb8124",
+            "content": "9b264fb12544f156",
+            "body": "62cf6b14f9d1e669",
+            "paths": [
+              "1d648544d52efb19",
+              "b35a3e722ffd9506"
+            ],
+            "before": "69fee8a933595064",
+            "after": "aa72d8a532659e66",
+            "line": 41,
+            "clone_lines": [
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 346846705400606081
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 586659712949073713
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 2989428017722648837
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 4355268835672279670
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 5213078036614456431
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7692438098870805412
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14749506715235589759
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14888017910579654769
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 2,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 3,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 1940196329193555190
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 2989428017722648837
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 4522018004229095446
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 7317018494707245812
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 14820350454009506964
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 15460656258966302307
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 1,
+                "content": 17739274878189512993
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 7,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 8,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 12923710740845401350,
+                "occurrence": 9,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "bf5738794b1640fe",
+            "content": "f6b299acb92f9830",
+            "body": "f65875f33a8875d6",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "dacea36b7d7fbc2b",
+            "after": "5a7e3d78703a88ca",
+            "line": 9931,
+            "clone_lines": [
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 3204823344668807539
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 3879998489717326242
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 4652611846136586286
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 5014436355717928465
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 5730335368554205365
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 6663104181183048305
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 6806818049001597009
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 7383581785928307689
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 11254036084268674266
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 11565961670471782866
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 11672944579190256573
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 11673583948317549877
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 11855553753434136879
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 13168033386507860912
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 14613319356723423612
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 15568442461133053402
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 16331160433330561132
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 16562066386390681657
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 1,
+                "content": 17012904981730339170
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 11254036084268674266
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 11855553753434136879
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 2,
+                "content": 15568442461133053402
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 10,
+                "content": 14957890800438876150
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 11,
+                "content": 14957890800438876150
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 14,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 15,
+                "content": 14588299418861569948
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 237,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 238,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 239,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 240,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 241,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 11961882312235810100,
+                "occurrence": 242,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "c6231a78fdb2d9b7",
+            "content": "7ebefc962c52f591",
+            "body": "d7007839ba3f70ab",
+            "paths": [
+              "1d648544d52efb19",
+              "dcf0ac90a86e976d"
+            ],
+            "before": "69a1f9f5058c5796",
+            "after": "09b784c3562afc2f",
+            "line": 98,
+            "clone_lines": [
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 2839125127936499628
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 6402172756306127318
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7072334805269609593
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7366161222134072984
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 12574664975106569204
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14815657571861377622
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 17550329283704436967
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 1467645130013714676
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 5057359197305683644
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9783937024208687965
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9902967676017279336
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12030555010642257740
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12178943919704061680
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 14935395831253465241
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 18131765976737548589
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "faab8ef2d03fa5be",
+            "content": "bfb5463860dd161e",
+            "body": "01f5afe3fa25ee4f",
+            "paths": [
+              "bcc607249f763956",
+              "dcf0ac90a86e976d"
+            ],
+            "before": "7f4636a79411c90a",
+            "after": "7703df3424200371",
+            "line": 98,
+            "clone_lines": [
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2362775657949910326
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2590936716628979720
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3246242598905420840
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 7317018494707245812
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 8763130501695299326
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13396022714399393747
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13433130193394470383
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 7,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 1467645130013714676
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 5057359197305683644
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9783937024208687965
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9902967676017279336
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12030555010642257740
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12178943919704061680
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 14935395831253465241
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 18131765976737548589
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "fe606145d4e15707",
+            "content": "51934ef5fba398f3",
+            "body": "f4271bbc1dc45715",
+            "paths": [
+              "1d648544d52efb19"
+            ],
+            "before": "b4d12342481f8c03",
+            "after": "3c7cac9f3dcf86f9",
+            "line": 137,
+            "clone_lines": [
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 1084917943338762620
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 1856097998454956635
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 4970294143748254796
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 5003761224546993651
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 10143402453379989822
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 11543975004804318469
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 11789788789095836608
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 12615091884106748260
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14265222762339717634
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 15609306326261009204
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 17523206047987720123
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 2,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 2,
+                "content": 5213078036614456431
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 2,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 3,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 3,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 4,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 13,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 14,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 15,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 19,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 20,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 21,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "ff2b6a62c49d60a7",
+            "content": "30d8d6ff59ae0aa8",
+            "body": "a0e03f406f769659",
+            "paths": [
+              "1d648544d52efb19",
+              "1eb2b281a1958b25",
+              "bcc607249f763956",
+              "dcf0ac90a86e976d"
+            ],
+            "before": "86b53cbfa0638294",
+            "after": "ea3dd016edd72f95",
+            "line": 98,
+            "clone_lines": [
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 2839125127936499628
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 6402172756306127318
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7072334805269609593
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 7366161222134072984
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 12574664975106569204
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 14815657571861377622
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 1,
+                "content": 17550329283704436967
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 2,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2117964255451872025,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 517495389464515624
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 2590936716628979720
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 3635714209175343436
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 6845412360154384576
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 11206649715918966339
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 2212026636823792421,
+                "occurrence": 1,
+                "content": 14033758232132520954
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2362775657949910326
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 2590936716628979720
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3246242598905420840
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 3622152871433723100
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 7317018494707245812
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13396022714399393747
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 1,
+                "content": 13433130193394470383
+              },
+              {
+                "path": 13602567578394704214,
+                "occurrence": 7,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 1467645130013714676
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 5057359197305683644
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 6210121614487704158
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9783937024208687965
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 9902967676017279336
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12030555010642257740
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 12178943919704061680
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 1,
+                "content": 14935395831253465241
+              },
+              {
+                "path": 15920414420055791469,
+                "occurrence": 4,
+                "content": 12461380498246676810
+              }
+            ]
+          }
+        ]
+      },
+      "erosion": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "0192b7d0e9a19670",
+            "content": "a650c8025232b0c9",
+            "body": "3d7b287ee3260635",
+            "paths": [
+              "0524bb94d61a2c89"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "5933c44a357625b5",
+            "line": 99
+          },
+          {
+            "id": "031a8be1b0940c16",
+            "content": "827df8231aa9f2ae",
+            "body": "a0417248ca1c14e8",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "0adf69e7e4c25ebc",
+            "line": 192
+          },
+          {
+            "id": "04a2a93e13786236",
+            "content": "b9905ec1399045af",
+            "body": "2f36ea30f968a0e2",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "65cb8f86fb7674a0",
+            "after": "5a36d797bc5e3afe",
+            "line": 336
+          },
+          {
+            "id": "061a6027e929e07e",
+            "content": "e7fcc218cefe4884",
+            "body": "026dcc7cbf61473f",
+            "paths": [
+              "bcc607249f763956"
+            ],
+            "before": "d901958bc093280f",
+            "after": "39bf5b8a728dcf4a",
+            "line": 116
+          },
+          {
+            "id": "097bd23358ed99a2",
+            "content": "5d672db6c45bfa27",
+            "body": "f04b21406c180fd8",
+            "paths": [
+              "25d06d256a6656fa"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 152
+          },
+          {
+            "id": "0be01e89b8a8686a",
+            "content": "b3e6808e94d7b811",
+            "body": "ed3d2fe9d22e2745",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "7251501973e202ad",
+            "after": "0f0320646cc1d1f4",
+            "line": 219
+          },
+          {
+            "id": "0c66693acbfc3a40",
+            "content": "fa60912a49b9d14b",
+            "body": "45509ab14311c8bc",
+            "paths": [
+              "b3ca771029b55782"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "200424f25fc871b4",
+            "line": 216
+          },
+          {
+            "id": "0cbec6f4fcc5bf66",
+            "content": "04b7af10cbc9194e",
+            "body": "8d6e2f3604cb08cf",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "de5bc808831ceb2b",
+            "line": 88
+          },
+          {
+            "id": "12d9a98317ac39ee",
+            "content": "a113695875488af5",
+            "body": "62c671e3f44e838c",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "a8f77713201dfe2d",
+            "line": 41
+          },
+          {
+            "id": "12e3ef6cdce1baab",
+            "content": "4cd1c4f14afe675b",
+            "body": "a882fcff667d645f",
+            "paths": [
+              "3881eb1ad002aed9"
+            ],
+            "before": "89797e36a55ab536",
+            "after": "c857742cbde5ca1c",
+            "line": 111
+          },
+          {
+            "id": "179f696098efd6ba",
+            "content": "f6a49db051534a2c",
+            "body": "daf91ad8790b802e",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "a5280b4e1580f74a",
+            "after": "148af4563ac99b18",
+            "line": 21
+          },
+          {
+            "id": "1b2d50dd33f08176",
+            "content": "10b1c2d7719ac0da",
+            "body": "09b2341c6b5da9c9",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "901d40b393c3f951",
+            "after": "8d214effbcc358c4",
+            "line": 252
+          },
+          {
+            "id": "1bf9702b97239728",
+            "content": "977158b5982c9157",
+            "body": "1219bfd9e98f1e81",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "940cddffff525792",
+            "line": 511
+          },
+          {
+            "id": "1e519c72bc3dc0e3",
+            "content": "268b44b71405f74c",
+            "body": "f4377da4851e7206",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "d249c71a403eb06f",
+            "line": 1786
+          },
+          {
+            "id": "1f1d2ecb47b40204",
+            "content": "45fdb9577f021be9",
+            "body": "d071bde2ee0eba96",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "cb13014801e9d357",
+            "line": 951
+          },
+          {
+            "id": "233bd8cc3b47079d",
+            "content": "594083bdba7c389d",
+            "body": "6a8f7afae61df98a",
+            "paths": [
+              "b3ca771029b55782"
+            ],
+            "before": "d75799944aa26d5c",
+            "after": "f52362c352edcf35",
+            "line": 150
+          },
+          {
+            "id": "2427c9f428c14111",
+            "content": "e7ded9778937b9c8",
+            "body": "c209c2824a630e2c",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "b084799230294d83",
+            "after": "239e8852d1a42bc9",
+            "line": 56
+          },
+          {
+            "id": "2519d2996f55497a",
+            "content": "1bd7d89e00eeb9ce",
+            "body": "db4625918a855d6c",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "d5fd2490057b4957",
+            "after": "28698dec51f275db",
+            "line": 94
+          },
+          {
+            "id": "272f0e187cbe1794",
+            "content": "fab49fe5ea94294e",
+            "body": "e87efc52f8517003",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "569f0f14aa289839",
+            "after": "57516f097ce98127",
+            "line": 38
+          },
+          {
+            "id": "2839ef42ee27878c",
+            "content": "d3a71de5774a3d11",
+            "body": "beb3bbc99d5f2c9f",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "28698dec51f275db",
+            "after": "d503d350d9cacd60",
+            "line": 117
+          },
+          {
+            "id": "29db5e7dec7816f2",
+            "content": "9600bd2e3938f346",
+            "body": "b3b89e384156f54a",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "f69a80a216f731b7",
+            "line": 25
+          },
+          {
+            "id": "2a2ca52aa7683d2a",
+            "content": "12e8f59fe30d754a",
+            "body": "6aade650b2c18bfd",
+            "paths": [
+              "b3ca771029b55782"
+            ],
+            "before": "68fd0a3515def41a",
+            "after": "f7b95b6958852665",
+            "line": 228
+          },
+          {
+            "id": "2cb3d16f3c4321e7",
+            "content": "2312caf90922093c",
+            "body": "552be6793ccb5d65",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "d8b42b601fd5fb62",
+            "after": "df80b34fdb379f15",
+            "line": 263
+          },
+          {
+            "id": "300c6bf13c548d30",
+            "content": "e953b0ca45e264fa",
+            "body": "6d141d47b22e8e9b",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 397
+          },
+          {
+            "id": "33a53405fd5137a3",
+            "content": "77734a630fa53a63",
+            "body": "f6ecdb91baf5a5d3",
+            "paths": [
+              "e2bc7e66a91728bf"
+            ],
+            "before": "b75799c18fc36c93",
+            "after": "d7cbeb9a1dbdde10",
+            "line": 27
+          },
+          {
+            "id": "346f00ef07109847",
+            "content": "64fb99800fc0b067",
+            "body": "cc2c43e8f5443380",
+            "paths": [
+              "854c477cdea1a03e"
+            ],
+            "before": "2db6654fbf2c5d75",
+            "after": "48e9f512c297b5b5",
+            "line": 82
+          },
+          {
+            "id": "40570297be9d5b40",
+            "content": "502bef99e8ee6484",
+            "body": "0f7a1378f810669a",
+            "paths": [
+              "0b8e42be09a8d56d"
+            ],
+            "before": "6364d9a27ff0597f",
+            "after": "9fbf147d8e33f393",
+            "line": 137
+          },
+          {
+            "id": "441a4e88a2af0f9b",
+            "content": "5d215f9128836514",
+            "body": "ac45f8dd5abe07fd",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 128
+          },
+          {
+            "id": "46a09acd0f5331ef",
+            "content": "89a8adc19f9c09f1",
+            "body": "e2c5832c54aaff1b",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "6688af58109496e7",
+            "line": 524
+          },
+          {
+            "id": "4df4aa91ff171469",
+            "content": "e2bad265abdaf2de",
+            "body": "4e3a7d7356da71f4",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "b935dc806b406e21",
+            "after": "4f536820f70fd775",
+            "line": 2284
+          },
+          {
+            "id": "4ebb3c421198c058",
+            "content": "f21e45fb4359bf14",
+            "body": "d9321b451a98e41b",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "c88dbbb1eecf9d0d",
+            "line": 9759
+          },
+          {
+            "id": "4f8539fa1236ff5c",
+            "content": "bc72a350f78fd183",
+            "body": "d6dfb1afb96812e9",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "2b3e3883ad642b4b",
+            "line": 780
+          },
+          {
+            "id": "4ff4206b485ce7a2",
+            "content": "3a238c6361485e08",
+            "body": "12bbfc4e89d308e4",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "4c0d52a2cd060a15",
+            "after": "b445e0425143875c",
+            "line": 299
+          },
+          {
+            "id": "533d1d27d8d9e696",
+            "content": "908fbafc4f499909",
+            "body": "487bf22744642c56",
+            "paths": [
+              "55a48e933a1606c8"
+            ],
+            "before": "2f241abbcb3c3674",
+            "after": "7dcd6ba6ec139c65",
+            "line": 318
+          },
+          {
+            "id": "5387e835dfa33693",
+            "content": "53c02da4efa7e79f",
+            "body": "43aaa7370f18c7eb",
+            "paths": [
+              "0524bb94d61a2c89"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 377
+          },
+          {
+            "id": "54659809736e60cf",
+            "content": "66938e37320f1188",
+            "body": "514d04eaf7c6daea",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "6e8d2a5a2278fc76",
+            "after": "b2f39a7a39c63c5b",
+            "line": 258
+          },
+          {
+            "id": "56b591bb24cc8e59",
+            "content": "be7b6c015b24cb88",
+            "body": "25e442f4a85e4b3e",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "24b9a711242b8eae",
+            "line": 475
+          },
+          {
+            "id": "5a7961146aae9e65",
+            "content": "75db65a772e2884c",
+            "body": "e3cf89a779a2faf0",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "1f1f5a56fd12fba6",
+            "line": 181
+          },
+          {
+            "id": "5a7f33e53215c019",
+            "content": "64e482c3aeb4b578",
+            "body": "c9cddee57bcc28cc",
+            "paths": [
+              "1caaed801d7d51c3"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "906fe3ae7aff2f70",
+            "line": 218
+          },
+          {
+            "id": "61c036119f4490c5",
+            "content": "ac56ce618ad8e45f",
+            "body": "412e83cd1e58766d",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "5707dbc57d8f5825",
+            "line": 232
+          },
+          {
+            "id": "63188e9ddcf0a978",
+            "content": "9b66259e3d5ba44f",
+            "body": "a5d2b633484d8380",
+            "paths": [
+              "25d06d256a6656fa"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "9facff26433bfdf9",
+            "line": 118
+          },
+          {
+            "id": "63eddddac41ee2d9",
+            "content": "effdf5ace0d12f0b",
+            "body": "5dd99dbdff3c6425",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "1611a0e8b4c1ab46",
+            "after": "c857742cbde5ca1c",
+            "line": 196
+          },
+          {
+            "id": "675ebff3589f6a3c",
+            "content": "801d6c7abaa022aa",
+            "body": "83d91debda979944",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "48a1cbe6a2587445",
+            "after": "0d4e4bb3d4edb444",
+            "line": 235
+          },
+          {
+            "id": "686b81460e8e373c",
+            "content": "e17166d9970b5620",
+            "body": "4e79cc2ecfd7191a",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "d19ede3ba0cb48b1",
+            "line": 89
+          },
+          {
+            "id": "6a8092f4f4416b01",
+            "content": "19e606324efbb7e1",
+            "body": "15bd24803bd3c603",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "5676cc5af6ae7672",
+            "after": "ad599bd49f9ff41c",
+            "line": 1152
+          },
+          {
+            "id": "6d6d52b043b5b0d6",
+            "content": "b570f14be9e49cdb",
+            "body": "89918e505c250a62",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "d75799944aa26d5c",
+            "after": "9b6e5659d58f3051",
+            "line": 9
+          },
+          {
+            "id": "708a480a6f1cbac2",
+            "content": "1197f8835f8766e0",
+            "body": "b0d64d52dfed4359",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "9dd661efeb896796",
+            "line": 20
+          },
+          {
+            "id": "723a556b69e6c395",
+            "content": "d0f9c5fbed7854fe",
+            "body": "4a8d67829cfaae2f",
+            "paths": [
+              "2d2c70312d766074"
+            ],
+            "before": "d81f9f68f2db7ff6",
+            "after": "c857742cbde5ca1c",
+            "line": 1004
+          },
+          {
+            "id": "733d202553feee97",
+            "content": "ce1572d3d6ec5f27",
+            "body": "3616049e3c807ddb",
+            "paths": [
+              "1caaed801d7d51c3"
+            ],
+            "before": "e32df57078bc96bf",
+            "after": "b34257803b34a77b",
+            "line": 489
+          },
+          {
+            "id": "745678d505a5f114",
+            "content": "d58abffaea765d40",
+            "body": "abac05c9e40fbbf1",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "4e2b54730d7edf20",
+            "line": 58
+          },
+          {
+            "id": "7a285d73475d695f",
+            "content": "1ebd0b78426f6a83",
+            "body": "363d1f9ac3dcdd90",
+            "paths": [
+              "d9335dcfed63c41e"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "9b240d971dc58553",
+            "line": 25
+          },
+          {
+            "id": "7ee0fcef75fd448c",
+            "content": "cf5bfb0dacc16307",
+            "body": "2a8a4d3556b3d810",
+            "paths": [
+              "1b3d07e8c2adc0f2"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 48
+          },
+          {
+            "id": "8124ed26f4a6fb69",
+            "content": "35f06c21ab64a11c",
+            "body": "6e49220b9d7dc3ef",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "377b0cc756119361",
+            "line": 674
+          },
+          {
+            "id": "826789f5d3fc854e",
+            "content": "0e3715869db35bb2",
+            "body": "be94e0b1e04b0988",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "f0789d15a81aaa9e",
+            "line": 749
+          },
+          {
+            "id": "857bf5f2d49a96c4",
+            "content": "b09b0b0f2b6b5941",
+            "body": "e66ccecae62154bf",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "323b2bc74c4d5f95",
+            "line": 1366
+          },
+          {
+            "id": "884f382f34b8057b",
+            "content": "eb0bf17d8f8345f3",
+            "body": "44ead496cabed7ff",
+            "paths": [
+              "0524bb94d61a2c89"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "71169602f72ae2a1",
+            "line": 245
+          },
+          {
+            "id": "91ff580ea8841052",
+            "content": "e3c18e5f52a91a5b",
+            "body": "047c1a0240a84575",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "5ad9be610c83115f",
+            "after": "c857742cbde5ca1c",
+            "line": 167
+          },
+          {
+            "id": "9218ef4fc8816757",
+            "content": "275c2bbb3263f5a7",
+            "body": "0eeae4d5ed406969",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "e2e97eb0562fcaff",
+            "after": "a5280b4e1580f74a",
+            "line": 12
+          },
+          {
+            "id": "99932814ea939285",
+            "content": "114359027265e0f2",
+            "body": "d98dcba140ad468d",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "69d3e5da641ce48d",
+            "line": 632
+          },
+          {
+            "id": "99c55f1f79961c01",
+            "content": "b6768db7d08795d4",
+            "body": "cc6c0cc00c7adaf4",
+            "paths": [
+              "14b0b268de52cac3"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "418e4b27c33609f5",
+            "line": 33
+          },
+          {
+            "id": "9ef639e8e42b61af",
+            "content": "b442af6bbc58c20c",
+            "body": "e419d21cf2653ac2",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "fa5d1df4130a1933",
+            "after": "258304c3d6fcadbd",
+            "line": 298
+          },
+          {
+            "id": "a3b6e4a170960f12",
+            "content": "518dc08eac19411d",
+            "body": "147d3e3d9dc1cee1",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "e779239a77a433a5",
+            "line": 98
+          },
+          {
+            "id": "a64b7802778225d8",
+            "content": "ed2e69f65567aa33",
+            "body": "b949b2bc5aa770e2",
+            "paths": [
+              "26ea444f7abcef34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "14c478ca3b673f80",
+            "line": 514
+          },
+          {
+            "id": "a74855333414ae6b",
+            "content": "8b9fc92600fc8922",
+            "body": "85821b40f8393f23",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "369fb0131510cad0",
+            "after": "b1eab82fb7265ba3",
+            "line": 155
+          },
+          {
+            "id": "a7a9a6a9e015bb8e",
+            "content": "3ae4734517bcc236",
+            "body": "bf98abdb8c0ee674",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "14733bccecb5c608",
+            "line": 638
+          },
+          {
+            "id": "ac666a284d1671a8",
+            "content": "80d3aae373992954",
+            "body": "baed701c4085d3cd",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "570882094bb0f064",
+            "after": "b1eab82fb7265ba3",
+            "line": 234
+          },
+          {
+            "id": "ada880a969ef6773",
+            "content": "cb2f4f82182b447c",
+            "body": "dc29d664db187d5f",
+            "paths": [
+              "25dff37b7ee52b70"
+            ],
+            "before": "af96c001f14c8312",
+            "line": 160
+          },
+          {
+            "id": "ae3c2c508e5f52ce",
+            "content": "f102255daeb05d9d",
+            "body": "720d19fe4d3c1402",
+            "paths": [
+              "fa2abe3b086a906a"
+            ],
+            "before": "2ce94146395163a0",
+            "after": "03a63ec6cf8d7e15",
+            "line": 71
+          },
+          {
+            "id": "af85f43292b30d45",
+            "content": "a9ab97c2c9f1ae77",
+            "body": "32ccf21e73f459f0",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c7c5411fd5502ea8",
+            "after": "211ead25ae818d7f",
+            "line": 9906
+          },
+          {
+            "id": "b064ebe83b3fadcd",
+            "content": "4cff7c025291f3bf",
+            "body": "1598661f9029faba",
+            "paths": [
+              "2d2c70312d766074"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "cf97a7777291d0f8",
+            "line": 563
+          },
+          {
+            "id": "b104c7c3729a5aa9",
+            "content": "b478a59077e85624",
+            "body": "3a21978eedd529df",
+            "paths": [
+              "854c477cdea1a03e"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "c857742cbde5ca1c",
+            "line": 155
+          },
+          {
+            "id": "b141ecc458ee5c21",
+            "content": "97cd70044246657f",
+            "body": "b9529551deafc6c2",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "d8b42b601fd5fb62",
+            "line": 166
+          },
+          {
+            "id": "b19235ed78f7316f",
+            "content": "2d901b1e4c1dd73a",
+            "body": "3989658ed85d8bad",
+            "paths": [
+              "0ce7bfbdb04ab326"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "82061fc140228d5b",
+            "line": 172
+          },
+          {
+            "id": "b3397673aee235a5",
+            "content": "82f76f57f99fc1c0",
+            "body": "4900ac3bbfbabffc",
+            "paths": [
+              "3881eb1ad002aed9"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "89797e36a55ab536",
+            "line": 93
+          },
+          {
+            "id": "bc2d1a39f2c9afa2",
+            "content": "c6ab687ef147fd1b",
+            "body": "a62ee4f9e3aa1b95",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "8bbea61183f42d6b",
+            "after": "d0d4c5295de26020",
+            "line": 273
+          },
+          {
+            "id": "bd35c69f313bfccf",
+            "content": "6c4cf88a901fc352",
+            "body": "afb11374b75514ab",
+            "paths": [
+              "c75ff568ebc24150"
+            ],
+            "before": "c857742cbde5ca1c",
+            "line": 206
+          },
+          {
+            "id": "c2bc39e94041be97",
+            "content": "2b45892ad77e1e0a",
+            "body": "b240bb0345ff3bc5",
+            "paths": [
+              "0ce7bfbdb04ab326"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "b7329efe8fced59a",
+            "line": 435
+          },
+          {
+            "id": "c97df34a9b1b95be",
+            "content": "ad9a19c0b424e011",
+            "body": "8c01800c85d5c0a7",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "3c062febb81e1dd5",
+            "line": 182
+          },
+          {
+            "id": "ce039f6362f6ec7e",
+            "content": "f51a50dc8de41a33",
+            "body": "22427da3ada866ec",
+            "paths": [
+              "25dff37b7ee52b70"
+            ],
+            "before": "9e2f722eed43d3b4",
+            "after": "917433abacca0434",
+            "line": 64
+          },
+          {
+            "id": "cead2eb551ff2996",
+            "content": "17bc1da4b7b342c5",
+            "body": "5ac36eeef662f08c",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "b38bd1acb43c07df",
+            "after": "0e950cb3113d8361",
+            "line": 116
+          },
+          {
+            "id": "d40cb0ff07cc8c47",
+            "content": "2ddf244c5f734dcb",
+            "body": "2989d3c58782ea3a",
+            "paths": [
+              "502e51f71c1f674c"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "5682c90397b86c14",
+            "line": 31
+          },
+          {
+            "id": "dcf71f3fc48c9013",
+            "content": "e65e03613c9ab894",
+            "body": "561bfec461f233d3",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "94dd6538516a7dbc",
+            "after": "64be90574aee4deb",
+            "line": 410
+          },
+          {
+            "id": "df32aa5f9f52ed11",
+            "content": "0b86fc8101a0624b",
+            "body": "018650e98a0e0f42",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "4de19ad4ee0d34ec",
+            "after": "60f794cff05dcd89",
+            "line": 172
+          },
+          {
+            "id": "e00f3e0743b240c5",
+            "content": "9c23e1bf50f7f858",
+            "body": "cf84d117b301458e",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "6dbbb4c9ee9527fd",
+            "after": "e2dc3ed2f8e3f94e",
+            "line": 42
+          },
+          {
+            "id": "e4339e8d94f2d19b",
+            "content": "23d380845e696f12",
+            "body": "dd5f495c32a2e194",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "8a1518b9ecf94767",
+            "after": "c857742cbde5ca1c",
+            "line": 2446
+          },
+          {
+            "id": "e4f0c518bc9a8e34",
+            "content": "8aa7a693a5efd025",
+            "body": "46faa04a159f538f",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "7554631c436cbbf0",
+            "after": "f52362c352edcf35",
+            "line": 332
+          },
+          {
+            "id": "e84f062208f86068",
+            "content": "4ad2c11b2d118968",
+            "body": "8ac81cf1fb988be2",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "775af85ab348ac88",
+            "line": 46
+          },
+          {
+            "id": "e8a60fb0c113402f",
+            "content": "c782b2c2096efec6",
+            "body": "9001e29c32659f7c",
+            "paths": [
+              "37ffafbdc5309495"
+            ],
+            "before": "70fc284ddb658a65",
+            "after": "bb821228528867fd",
+            "line": 144
+          },
+          {
+            "id": "ee77072542c6b39d",
+            "content": "25f6b01425647327",
+            "body": "8ba9abf8c8a05f3f",
+            "paths": [
+              "883c00e9f1311893"
+            ],
+            "before": "9a1e1ee613721800",
+            "line": 174
+          },
+          {
+            "id": "ee94ebcccb8a293c",
+            "content": "e57bb97c82b9424f",
+            "body": "aac066fe6a8fe6e0",
+            "paths": [
+              "0ce7bfbdb04ab326"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "35051425f1bddda7",
+            "line": 290
+          },
+          {
+            "id": "ef11ca9a216b41c7",
+            "content": "50ba6a0e4dc41c6f",
+            "body": "fdb708eaf7e87ce2",
+            "paths": [
+              "2c9133fe455aa436"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "cfc3c9aa6eb5d904",
+            "line": 89
+          },
+          {
+            "id": "ef17663fc236d464",
+            "content": "29e7658279f888df",
+            "body": "68fe2c7e6522803c",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "a261be50c9493754",
+            "after": "003d8630726e1ba8",
+            "line": 202
+          },
+          {
+            "id": "f05cd7997f6b7469",
+            "content": "0d0adf3598d6c0bb",
+            "body": "33993c4d5566416b",
+            "paths": [
+              "9d30b2f94f4f5065"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "952a73069a0a7486",
+            "line": 106
+          },
+          {
+            "id": "f1c07bd2c69859d9",
+            "content": "081f9cec611afa34",
+            "body": "7c1b21c246f7776a",
+            "paths": [
+              "00960fed0a405a0d"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "2bfb78c5d64766c8",
+            "line": 28
+          },
+          {
+            "id": "f3f4d5147ba8852d",
+            "content": "177dcb855091762f",
+            "body": "7d28d46390f10640",
+            "paths": [
+              "b3ca771029b55782"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "736c48b369997db2",
+            "line": 99
+          },
+          {
+            "id": "f422c3d8189129f0",
+            "content": "578529892de8e56f",
+            "body": "74a4635ccbc34791",
+            "paths": [
+              "38067d828f5057eb"
+            ],
+            "before": "617f14e4cf76a768",
+            "after": "8bbb21febc227de5",
+            "line": 2115
+          },
+          {
+            "id": "fa520dae84b4a273",
+            "content": "c292d3eab51ef503",
+            "body": "a2e591e893ed93cd",
+            "paths": [
+              "60060f54350b62ef"
+            ],
+            "before": "a6231d76d69e1020",
+            "line": 41
+          },
+          {
+            "id": "fc50882fa8f9285c",
+            "content": "f8f688beffdaf11d",
+            "body": "7975c2fe91b621d7",
+            "paths": [
+              "4b9b3a0c6a6d3717"
+            ],
+            "before": "8621d1efd1a82253",
+            "after": "17ada1f2a1232400",
+            "line": 212
+          },
+          {
+            "id": "fe7235a27e4dca61",
+            "content": "3296174f5d222db4",
+            "body": "fc737c9be2ba4dca",
+            "paths": [
+              "31850a62e3d594f5"
+            ],
+            "before": "79a8e6eb1ea1b3df",
+            "after": "73f03185872ad321",
+            "line": 159
+          }
+        ]
+      },
+      "hazards": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "2409e9d7ce1aa1d2",
+            "content": "48ec8da141ed271e",
+            "body": "e4b0dfe1d292cd9e",
+            "paths": [
+              "9a73b80d4ca44057"
+            ],
+            "before": "5495b2b0e919e3e7",
+            "after": "421fa79319adf226",
+            "line": 39
+          },
+          {
+            "id": "285de7e0a80ea9fb",
+            "content": "ea5e2659c9546ddd",
+            "body": "2c06d6b14e9001a9",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "d9485402b7e55b91",
+            "after": "427375325b136f0a",
+            "line": 194
+          },
+          {
+            "id": "9e9f7282bb040817",
+            "content": "23cd99bf3bb1d515",
+            "body": "6cfc09f279d562d1",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "d4662898a029d116",
+            "after": "06a01f1160737068",
+            "line": 237
+          },
+          {
+            "id": "b24ef00eabceff5a",
+            "content": "5d9016f23a904de5",
+            "body": "a67acb42be57a765",
+            "paths": [
+              "9d30b2f94f4f5065"
+            ],
+            "before": "29c4bf7a25efd562",
+            "after": "d75799944aa26d5c",
+            "line": 6
+          },
+          {
+            "id": "e1fd30231de9f8c0",
+            "content": "516537d5334d0eed",
+            "body": "11c79581dd52e821",
+            "paths": [
+              "880414ff04dcff11"
+            ],
+            "before": "f2d0f7de7cec6800",
+            "after": "d9485402b7e55b91",
+            "line": 192
+          }
+        ]
+      },
+      "import_cycles": {
+        "metric_version": 5,
+        "findings": []
+      },
+      "orphan_files": {
+        "metric_version": 4,
+        "findings": []
+      },
+      "package_cycles": {
+        "metric_version": 1,
+        "findings": []
+      },
+      "unresolved_imports": {
+        "metric_version": 1,
+        "findings": []
+      },
+      "verbosity": {
+        "metric_version": 5,
+        "findings": [
+          {
+            "id": "1148b34587558149",
+            "content": "82d57cd8c40b8830",
+            "body": "3d283048471c24e1",
+            "paths": [
+              "722c68dd6ffe23fa"
+            ],
+            "before": "b5d4a855c419fbd1",
+            "after": "4c25b938bbf97e20",
+            "line": 2
+          },
+          {
+            "id": "2efae70aef82b07c",
+            "content": "12ed0fe44b1be774",
+            "body": "cdcdef8e3fdf72e1",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "062c0bb2e648fb7b",
+            "after": "a163db69da204d14",
+            "line": 156
+          },
+          {
+            "id": "429f607b6c98deac",
+            "content": "5374ea2159ace5f7",
+            "body": "976c62603f561554",
+            "paths": [
+              "a601249611d7fd34"
+            ],
+            "before": "c857742cbde5ca1c",
+            "after": "bb221ace7378f056",
+            "line": 9615
+          },
+          {
+            "id": "4ff1194ac26b2086",
+            "content": "472d0266a1d91b38",
+            "body": "d9c829e4da52db23",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "35a20f2e86aaee79",
+            "after": "e6dc178826c57f97",
+            "line": 15
+          },
+          {
+            "id": "5ff68ff2110bfd28",
+            "content": "86199344ebb99487",
+            "body": "55ff0a6ba69ca4a8",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "ed698af5c8fb2fcf",
+            "after": "f09aabbb23bf64d9",
+            "line": 254
+          },
+          {
+            "id": "62172df955e11df3",
+            "content": "616f174387b9e632",
+            "body": "a9e01597fffdee3f",
+            "paths": [
+              "6e2ba90e32ee7a9c"
+            ],
+            "before": "f3c14719902192fa",
+            "after": "d4cd991a1fc29235",
+            "line": 155
+          },
+          {
+            "id": "6eebe053cd5a6aa7",
+            "content": "472d0266a1d91b38",
+            "body": "d9c829e4da52db23",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "901d40b393c3f951",
+            "after": "8d214effbcc358c4",
+            "line": 253
+          },
+          {
+            "id": "716bab0dd225f50d",
+            "content": "6120c1c96c5f354d",
+            "body": "735f5f5dc27003fa",
+            "paths": [
+              "55a48e933a1606c8"
+            ],
+            "before": "5451bc1ba979434f",
+            "after": "c857742cbde5ca1c",
+            "line": 199
+          },
+          {
+            "id": "7ef156fb1bfb4749",
+            "content": "86199344ebb99487",
+            "body": "55ff0a6ba69ca4a8",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "f09aabbb23bf64d9",
+            "after": "d26501c7c2bafd38",
+            "line": 256
+          },
+          {
+            "id": "7f7f460ee4ab3f9b",
+            "content": "8c6bbe61b6c78619",
+            "body": "72ced5512ac674fd",
+            "paths": [
+              "883c00e9f1311893"
+            ],
+            "before": "0e0723d43c74db18",
+            "after": "8e2a13f567e090e7",
+            "line": 213
+          },
+          {
+            "id": "dd7760911a380676",
+            "content": "da7b647cd5ee3ae9",
+            "body": "f1b03c24e8b65648",
+            "paths": [
+              "b35a3e722ffd9506"
+            ],
+            "before": "e9d918bc5bb07c20",
+            "after": "d8be346fbf7ffb0c",
+            "line": 173
+          },
+          {
+            "id": "eb8a796a9809870f",
+            "content": "61c81059e8587e46",
+            "body": "63b3833dc0d9cc45",
+            "paths": [
+              "d1a2ebf7a25a6ac8"
+            ],
+            "before": "8d214effbcc358c4",
+            "after": "8d214effbcc358c4",
+            "line": 255
+          }
+        ]
+      }
+    },
+    "test": {
+      "cognitive_complexity": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "9fc131c6de59f01c",
+            "content": "df2385b6bf46950a",
+            "body": "ea7a6194ad54850a",
+            "paths": [
+              "e822d8eea2ebab81"
+            ],
+            "before": "41f42a16228b5daf",
+            "after": "d75799944aa26d5c",
+            "line": 24
+          }
+        ]
+      },
+      "duplication": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "995bf1a470b39e2e",
+            "content": "f3a9ac7e80eef447",
+            "body": "73e171b35de387db",
+            "paths": [
+              "126cecaeb2d7d737"
+            ],
+            "before": "4312507b2f4355ed",
+            "after": "8a1d6f29a2e8e2fd",
+            "line": 70,
+            "clone_lines": [
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 2187980585333414296
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 6317748653819209895
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 10101342172760968981
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 11397136858955178661
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 12349440296509934479
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 13524427114182045196
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 13890382983218590376
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 14742580267901164166
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 1,
+                "content": 17563064904556265411
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 2,
+                "content": 5046208160827942812
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 2,
+                "content": 6718307399580334006
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 2,
+                "content": 17237079031764126956
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 3,
+                "content": 5046208160827942812
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 3,
+                "content": 6718307399580334006
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 8,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 9,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 10,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 11,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 12,
+                "content": 12461380498246676810
+              },
+              {
+                "path": 1327696225236408119,
+                "occurrence": 13,
+                "content": 12461380498246676810
+              }
+            ]
+          },
+          {
+            "id": "eedacda283d4d7bb",
+            "content": "8f075aa345646911",
+            "body": "40abd08f1c51875b",
+            "paths": [
+              "318f76a6b831818e"
+            ],
+            "before": "b87249ce746e64ee",
+            "after": "3057a2829d2bc34d",
+            "line": 256,
+            "clone_lines": [
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 1401803316337153455
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 2557855256239388176
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 7962114919750395251
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 8031854163743120584
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 10132345773886923591
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 11677336489407564070
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 12237107150266319522
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 1,
+                "content": 17961000122062495843
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 2,
+                "content": 1401803316337153455
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 2,
+                "content": 2557855256239388176
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 2,
+                "content": 7962114919750395251
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 2,
+                "content": 8679375277034731171
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 2,
+                "content": 10132345773886923591
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 2,
+                "content": 11885299074034335275
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 2,
+                "content": 12237107150266319522
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 3,
+                "content": 8679375277034731171
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 3,
+                "content": 11885299074034335275
+              },
+              {
+                "path": 3571203487954993550,
+                "occurrence": 11,
+                "content": 14588299418861569948
+              }
+            ]
+          }
+        ]
+      },
+      "erosion": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "77518377bdcc68c4",
+            "content": "f8a9c968c1a34e39",
+            "body": "21f610099a9d1345",
+            "paths": [
+              "e822d8eea2ebab81"
+            ],
+            "before": "41f42a16228b5daf",
+            "after": "d75799944aa26d5c",
+            "line": 24
+          }
+        ]
+      },
+      "hazards": {
+        "metric_version": 4,
+        "findings": []
+      },
+      "import_cycles": {
+        "metric_version": 5,
+        "findings": []
+      },
+      "unresolved_imports": {
+        "metric_version": 1,
+        "findings": []
+      },
+      "verbosity": {
+        "metric_version": 5,
+        "findings": []
+      }
+    },
+    "generated": {
+      "cognitive_complexity": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "273036a60f8e596a",
+            "content": "3cc305f0440255b2",
+            "body": "1efb181a3b173aa9",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "3987f3b11d8fc279",
+            "content": "28abc18fb96192ff",
+            "body": "207dc5490159476c",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "3c4007092f020477",
+            "content": "0858d9c6fdd80cc8",
+            "body": "a36e7acc4e70f3bf",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "3d530181d5db75de",
+            "content": "dc86c0ae5266a6f5",
+            "body": "906a487003cd02fa",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "57a6b5f5e5b188b8",
+            "content": "6521bdbfdad4a83d",
+            "body": "4a1113940a3778ba",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "63bab1d7e8f27544",
+            "content": "41ef2a680ab16622",
+            "body": "1dd13e0dbd12e865",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "935e6600dc457a87",
+            "content": "2618b88355a98760",
+            "body": "13476f2feddbb82f",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "940d91c4510db475",
+            "content": "55a5671504cc4793",
+            "body": "376cc64308fe9ce8",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "9f835a46304255f3",
+            "content": "5471db48688ce05a",
+            "body": "57c87360080dd6e1",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "a5e0038e785c1095",
+            "content": "bf733cce978a38cb",
+            "body": "c0368e0555733f4c",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "b3065a8c2fbfc5c3",
+            "content": "2cea8ea28a4e7553",
+            "body": "d01a55babceed828",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "d7a2efdbb831f309",
+            "content": "4f75a52a71660a12",
+            "body": "fb4c7394588e4c75",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          }
+        ]
+      },
+      "duplication": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "0e281901db538119",
+            "content": "905d566db9e2987f",
+            "body": "99ed1c195f18b2b0",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1,
+            "clone_lines": [
+              {
+                "path": 18401015553213083886,
+                "occurrence": 1,
+                "content": 5002561369027928097
+              }
+            ]
+          },
+          {
+            "id": "28693e440fbd8aa7",
+            "content": "84bd9833b351a77d",
+            "body": "9bc47afe5ec7797f",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1,
+            "clone_lines": [
+              {
+                "path": 18401015553213083886,
+                "occurrence": 1,
+                "content": 5002561369027928097
+              }
+            ]
+          },
+          {
+            "id": "526da36f356756a0",
+            "content": "6ea796f3933e9a10",
+            "body": "750a0d3939df4066",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1,
+            "clone_lines": [
+              {
+                "path": 18401015553213083886,
+                "occurrence": 1,
+                "content": 5002561369027928097
+              }
+            ]
+          },
+          {
+            "id": "6028207bb39b21f7",
+            "content": "1a6455c6f4382d6a",
+            "body": "19158152eae48ce0",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1,
+            "clone_lines": [
+              {
+                "path": 18401015553213083886,
+                "occurrence": 1,
+                "content": 5002561369027928097
+              }
+            ]
+          },
+          {
+            "id": "c66b8817681bc2ed",
+            "content": "4b918a331f15aec3",
+            "body": "662d30bd518d79c6",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1,
+            "clone_lines": [
+              {
+                "path": 18401015553213083886,
+                "occurrence": 1,
+                "content": 5002561369027928097
+              }
+            ]
+          },
+          {
+            "id": "ca5931b5646370e9",
+            "content": "04f3867399b2442f",
+            "body": "22ddb0f11dd960d3",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1,
+            "clone_lines": [
+              {
+                "path": 18401015553213083886,
+                "occurrence": 1,
+                "content": 5002561369027928097
+              }
+            ]
+          },
+          {
+            "id": "e03234650f404185",
+            "content": "95b09e7f73b8a32e",
+            "body": "b113ed514a33eb7f",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1,
+            "clone_lines": [
+              {
+                "path": 18401015553213083886,
+                "occurrence": 1,
+                "content": 5002561369027928097
+              }
+            ]
+          }
+        ]
+      },
+      "erosion": {
+        "metric_version": 4,
+        "findings": [
+          {
+            "id": "14cc34673f001d53",
+            "content": "e5e32dc575be113e",
+            "body": "ac373d6264dc523f",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "2c72d06d380731c7",
+            "content": "03d27cf296b319b9",
+            "body": "190dfd87437d61f0",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "2cf4f1426fa3dcbf",
+            "content": "ea1e5ae984e15e56",
+            "body": "b908ff1bdacb7327",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "3f1cdca9c0442661",
+            "content": "5535d5565e9be41e",
+            "body": "1dd1827e1b12f503",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "42af2eae7f9f2c93",
+            "content": "09e273fd9ea8a419",
+            "body": "729b169dfe84eaec",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "4ed0f2fe443570a5",
+            "content": "d8ee568c4ebd9017",
+            "body": "15ce6b26a9156122",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "5101b324b66fc62b",
+            "content": "8f613e85386c461b",
+            "body": "64008e4fb8d3eace",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "74a1be8233963db4",
+            "content": "8572ca96514f3127",
+            "body": "0e7a7872ef147ba6",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "9731eb56a669aa37",
+            "content": "64716a85b4ed4be4",
+            "body": "0c0c17cbfce013b1",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "a4375a71ef968879",
+            "content": "8a9200e7cf9422f4",
+            "body": "d5aeb27698f2e3e9",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "abb3bd20c300d1a4",
+            "content": "99e05374c4f29f78",
+            "body": "48f44054826357f9",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "affb4e33c132e433",
+            "content": "7630ab5469b50de8",
+            "body": "93aafe023e2cb6a5",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "b3eed36bcbe9259b",
+            "content": "caba2d228a8b4bd3",
+            "body": "f15af6747d07c64e",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          },
+          {
+            "id": "f461a9e3b730a77e",
+            "content": "73a94d828e9bc70a",
+            "body": "8766d00e857bbe07",
+            "paths": [
+              "ff5d8a2723b430ee"
+            ],
+            "line": 1
+          }
+        ]
+      },
+      "hazards": {
+        "metric_version": 4,
+        "findings": []
+      },
+      "import_cycles": {
+        "metric_version": 5,
+        "findings": []
+      },
+      "unresolved_imports": {
+        "metric_version": 1,
+        "findings": []
+      },
+      "verbosity": {
+        "metric_version": 5,
+        "findings": []
+      }
+    }
+  },
+  "dependencies": {
+    "dependency_catalogs_and_overrides": {
+      "metric_version": 1,
+      "findings": []
+    },
+    "dev_in_production_dependencies": {
+      "metric_version": 3,
+      "findings": []
+    },
+    "test_only_dependencies": {
+      "metric_version": 1,
+      "findings": []
+    },
+    "type_only_dependencies": {
+      "metric_version": 1,
+      "findings": []
+    },
+    "unlisted_binaries": {
+      "metric_version": 1,
+      "findings": []
+    },
+    "unlisted_dependencies": {
+      "metric_version": 4,
+      "findings": []
+    },
+    "unused_dependencies": {
+      "metric_version": 4,
+      "findings": [
+        {
+          "id": "94469449c1b4e8f6",
+          "content": "dcc0379b1593e95a",
+          "body": "8854e8f2f9ce8396",
+          "paths": [
+            "5565b34a36be2f6d"
+          ]
+        },
+        {
+          "id": "c75000acab872811",
+          "content": "707462030b6bb500",
+          "body": "72b39ea2846715f3",
+          "paths": [
+            "2cc26476588083ad"
+          ]
+        }
+      ]
+    },
+    "unused_optional_dependencies": {
+      "metric_version": 1,
+      "findings": []
+    }
+  }
+}

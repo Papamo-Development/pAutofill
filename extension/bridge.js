@@ -20,7 +20,7 @@ const bridge = (() => {
   const optional = (value, type) => value === undefined || typeof value === type;
   function validPair(pair) {
     return !!pair && typeof pair === "object" && /^[0-9a-f]{64}$/i.test(pair.token ?? "") &&
-      typeof pair.key === "string" && /^\S{32}$/.test(pair.key) && validServer(pair.server) &&
+      typeof pair.key === "string" && /^(?:\S{32}|[0-9a-f]{64})$/.test(pair.key) && validServer(pair.server) &&
       optional(pair.username, "string") && optional(pair.subject, "string") && optional(pair.personalKit, "boolean") &&
       // A papamo.dev inbox always names its account.
       (pair.server !== hostedApi || !!pair.subject);

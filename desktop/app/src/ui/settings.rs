@@ -353,7 +353,7 @@ pub fn show(cx: &mut App) {
                     editing: None,
                     removing: false,
                     rename: field("Title", false, cx),
-                    words: field("Your 12 recovery words", false, cx),
+                    words: field("Your recovery words", false, cx),
                     username,
                     password,
                     unlock_password,
@@ -364,7 +364,7 @@ pub fn show(cx: &mut App) {
                     title: field("e.g. Work account", false, cx),
                     server: field("https://sms.example.com/v1", false, cx),
                     token: field("Browser token", true, cx),
-                    key: field("12 words or 32-character key", true, cx),
+                    key: field("Recovery words or device key", true, cx),
                     own_server: asked
                         .as_ref()
                         .is_some_and(|tab| tab.ends_with("self-hosted")),
@@ -1900,7 +1900,7 @@ impl Settings {
                     .on_click(cx.listener(|_, _, _, cx| Self::unlock_with_kit(cx))),
                 )
                 .child(labelled(
-                    "Or enter its 12 recovery words",
+                    "Or enter its recovery words",
                     Input::new(&self.words),
                 ))
                 .child(

@@ -88,11 +88,40 @@ pub enum SmsEvent {
     Arrival,
 }
 
+/// Recognize the device's derived 256-bit SMS key or the original archive key.
+pub fn valid_archive_key(key: &str) -> bool {
+    (key.is_ascii() && key.len() == 32)
+        || (key.len() == 64
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// Derive an SMS-only device key from a shared 24-word kit.
+pub fn device_key(entropy: &[u8; 32]) -> String {
+    use hmac::{Hmac, KeyInit, Mac};
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(entropy).expect("fixed size");
+    mac.update(b"pSMS archive encryption v2");
+    crate::js::hex(&mac.finalize().into_bytes())
+}
+
 /// Opens a sealed message with the 32-character archive key.
 pub fn open(key: &str, body_b64: &str) -> Result<Message, SmsError> {
     let bytes = js::atob(body_b64).ok_or(SmsError::Locked)?;
     let (nonce, sealed) = crypto::split(&bytes).ok_or(SmsError::Locked)?;
-    let clear = crypto::open(key.as_bytes(), nonce, sealed).ok_or(SmsError::Locked)?;
+    let decoded;
+    let bytes = if key.len() == 64 && valid_archive_key(key) {
+        decoded = zeroize::Zeroizing::new(
+            (0..64)
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&key[i..i + 2], 16).expect("validated hex"))
+                .collect::<Vec<_>>(),
+        );
+        &decoded[..]
+    } else {
+        key.as_bytes()
+    };
+    let clear = crypto::open(bytes, nonce, sealed).ok_or(SmsError::Locked)?;
     serde_json::from_str(&js::text_decode(&clear)).map_err(|_| SmsError::Locked)
 }
 

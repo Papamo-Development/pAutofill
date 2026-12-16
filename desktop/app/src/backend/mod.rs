@@ -434,7 +434,7 @@ pub(crate) fn valid_server(value: &str) -> bool {
 pub(crate) fn valid_pair(pair: &Pair) -> bool {
     pair.token.len() == 64
         && pair.token.bytes().all(|b| b.is_ascii_hexdigit())
-        && pair.key.chars().count() == 32
+        && pautofill_core::sms::valid_archive_key(&pair.key)
         && !pair.key.chars().any(char::is_whitespace)
         && valid_server(&pair.server)
         && (pair.server != HOSTED_SMS_SERVER
@@ -1191,7 +1191,7 @@ impl Backend {
     /// them.
     pub fn connect_self_hosted(&self, server: &str, token: &str, key: &str) -> Result<(), String> {
         let key = recovery::key_from_words(key.trim())
-            .map_err(|_| "Enter your 12-word backup or original key.".to_owned())?;
+            .map_err(|_| "Enter your recovery phrase or original key.".to_owned())?;
         let pair = Pair {
             key: key.as_str().to_owned(),
             token: token.trim().to_ascii_lowercase(),

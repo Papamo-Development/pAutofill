@@ -11,9 +11,9 @@ use zeroize::Zeroizing;
 
 /// Shown when the words cannot be read.
 pub const WORDS_INVALID: &str =
-    "Enter the 12 recovery words in order or the original 32-character key.";
+    "Enter your recovery words in order or the original 32-character key.";
 /// Shown for a phrase of another length.
-pub const WORDS_LENGTH: &str = "This archive uses a 12-word recovery phrase.";
+pub const WORDS_LENGTH: &str = "Use a 12-word or 24-word recovery phrase.";
 /// Shown when a PDF has no recovery words.
 pub const NOT_A_KIT: &str = "This file doesn't look like a pVault recovery kit.";
 /// Shown when a file cannot be read.
@@ -22,7 +22,10 @@ pub const UNREADABLE: &str = "The file could not be opened.";
 /// The archive key from the 12 words, or the 32-character key itself (`key_from_backup`).
 pub fn key_from_words(value: &str) -> Result<Zeroizing<String>, &'static str> {
     let value = value.trim_end_matches(['\r', '\n']);
-    if value.len() == 32 && value.is_ascii() && !value.contains(char::is_whitespace) {
+    if pautofill_core::sms::valid_archive_key(value)
+        && value.is_ascii()
+        && !value.contains(char::is_whitespace)
+    {
         return Ok(Zeroizing::new(value.to_owned()));
     }
     // Anything but letters separates words, so the numbered list copied from a kit
@@ -38,6 +41,9 @@ pub fn key_from_words(value: &str) -> Result<Zeroizing<String>, &'static str> {
     let mnemonic =
         Mnemonic::parse_in(Language::English, phrase.as_str()).map_err(|_| WORDS_INVALID)?;
     let entropy = Zeroizing::new(mnemonic.to_entropy());
+    if let Ok(root) = <&[u8; 32]>::try_from(entropy.as_slice()) {
+        return Ok(Zeroizing::new(pautofill_core::sms::device_key(root)));
+    }
     if entropy.len() != 16 {
         return Err(WORDS_LENGTH);
     }
@@ -152,7 +158,7 @@ fn contents(pdf: &[u8]) -> Vec<Vec<u8>> {
 
 /// The archive key from a recovery kit PDF.
 pub fn key_from_kit(pdf: &[u8]) -> Result<Zeroizing<String>, &'static str> {
-    let mut words: [Option<String>; 12] = Default::default();
+    let mut words: [Option<String>; 24] = Default::default();
     let mut texts = Vec::new();
     for content in contents(pdf) {
         texts.extend(drawn_text(&content));
@@ -160,7 +166,7 @@ pub fn key_from_kit(pdf: &[u8]) -> Result<Zeroizing<String>, &'static str> {
     let number = |s: &str| {
         s.parse::<usize>()
             .ok()
-            .filter(|n| (1..=12).contains(n) && s.len() == 2)
+            .filter(|n| (1..=24).contains(n) && s.len() == 2)
     };
     for (i, text) in texts.iter().enumerate() {
         let mut parts = text.split_whitespace();
@@ -182,7 +188,12 @@ pub fn key_from_kit(pdf: &[u8]) -> Result<Zeroizing<String>, &'static str> {
             _ => {}
         }
     }
-    if words.iter().all(Option::is_some) {
+    let count = if words[12..].iter().any(Option::is_some) {
+        24
+    } else {
+        12
+    };
+    if words[..count].iter().all(Option::is_some) {
         let phrase = Zeroizing::new(words.into_iter().flatten().collect::<Vec<_>>().join(" "));
         return key_from_words(&phrase);
     }
@@ -229,9 +240,11 @@ mod tests {
         assert_eq!(key_from_words(&numbered).unwrap().as_str(), KEY);
         // The original 32-character key is accepted as it is.
         assert_eq!(key_from_words(KEY).unwrap().as_str(), KEY);
-        // 24 words are refused.
+        // A shared kit yields the dedicated SMS key.
         let long = Mnemonic::from_entropy(&[7; 32]).unwrap().to_string();
-        assert_eq!(key_from_words(&long).unwrap_err(), WORDS_LENGTH);
+        let expected = pautofill_core::sms::device_key(&[7; 32]);
+        let matches = key_from_words(&long).unwrap().as_str() == expected;
+        assert!(matches, "shared recovery key differs");
     }
 
     #[test]

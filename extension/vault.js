@@ -93,13 +93,13 @@ const authVault = (() => {
   async function target(){
     const {pair,autofillAccount:a}=await api.storage.session.get(["pair","autofillAccount"]);
     if(a && a.expires>Date.now()){
-      if(!pair?.personalKit || pair.subject!==a.subject || pair.server!=="https://na.sms.papamo.dev/free/v1" || pair.key?.length!==32)
+      if(!pair?.personalKit || pair.subject!==a.subject || pair.server!=="https://na.sms.papamo.dev/free/v1" || (pair.key?.length!==32 && !/^[0-9a-f]{64}$/.test(pair.key)))
         return "Connect this account’s pSMS inbox and unlock its recovery kit in setup.";
       return {owner:a.subject,salt:a.subject,pairKey:pair.key,url:endpoint,token:a.token,
         same:latest=>latest.autofillAccount?.token===a.token && latest.pair?.key===pair.key && latest.pair?.subject===a.subject,
         plan:limit=>limit===5 || limit===5000, over:authenticator.limitMessage};
     }
-    if(pair?.token && !pair.subject && pair.key?.length===32 && /^https?:\/\//.test(pair.server??""))
+    if(pair?.token && !pair.subject && (pair.key?.length===32 || /^[0-9a-f]{64}$/.test(pair.key)) && /^https?:\/\//.test(pair.server??""))
       return {owner:"local",salt:selfHostedSalt,pairKey:pair.key,url:selfHostedEndpoint(pair.server),token:pair.token,selfHosted:true,
         same:latest=>!latest.autofillAccount && latest.pair?.token===pair.token && latest.pair?.key===pair.key && latest.pair?.server===pair.server,
         plan:limit=>Number.isSafeInteger(limit) && limit>0,
@@ -111,8 +111,10 @@ const authVault = (() => {
     return navigator.locks.request("authenticator-writes",async()=>{
       const to=await target();
       if(typeof to==="string")return to;
+      const writer = !to.selfHosted && to.pairKey.length === 64
+        ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode("pVault/authenticator-writer/v2:"+to.pairKey))), b=>b.toString(16).padStart(2,"0")).join("") : null;
       const request=(options={})=>fetch(to.url,{...options,credentials:"omit",redirect:"error",cache:"no-store",
-        headers:{Authorization:"Bearer "+to.token,"Content-Type":"application/json"},signal:AbortSignal.timeout(12000)});
+        headers:{Authorization:"Bearer "+to.token,"Content-Type":"application/json",...(writer && options.method==="PUT" ? {"x-pvault-writer":writer} : {})},signal:AbortSignal.timeout(12000)});
       const key=await vaultKey(to.pairKey,to.salt);
       const current=await snapshot(to.owner), {all,portable}=current;
       const base=await authenticator.baseline(to.owner);
@@ -137,7 +139,7 @@ const authVault = (() => {
               if(new Set(remote.map(row=>row.id)).size!==remote.length)throw Error();
             }else remote=await unseal(key,ciphertext);
           }
-          catch {return "Could not unlock the backup. Reconnect with the original pVault recovery kit.";}
+          catch {return "Could not unlock the backup. Reconnect with the current pVault recovery kit.";}
         }
         const merged=await merge(current.local,remote,base);
         if(merged.length+all.length-portable.length>limit)return to.over(limit);
@@ -146,6 +148,8 @@ const authVault = (() => {
         if(!revision || JSON.stringify(merged)!==JSON.stringify(remote)){
           const encrypted=await Promise.all(merged.map(row=>seal(key,[row])));
           const put=await request({method:"PUT",body:JSON.stringify({revision,items:encrypted})});
+          if(put.status===412)return "Reconnect with the current pVault recovery kit.";
+          if(put.status===423)return "Recovery kit migration is in progress. Try again after it finishes.";
           if(put.status===413)return "The encrypted vault exceeds the sync size limit.";
           if(put.status===422)return to.over(limit);
           if(put.status===409)continue;

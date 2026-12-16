@@ -1,0 +1,121 @@
+{
+  "$schema": "https://raw.githubusercontent.com/avidianity/codeint/v0.13.3/schema/codeint.schema.json",
+  "source_sets": {
+    "production": [],
+    "test": [],
+    "generated": [],
+    "vendored": []
+  },
+  "budgets": {
+    "production": {
+      // "test_gap": 0.2,
+      "erosion": 0,
+      "cognitive_complexity": 0,
+      "duplication": 0,
+      "verbosity": 0,
+      "import_cycles": 0,
+      "orphan_files": 0,
+      "package_cycles": 0,
+      "hazards": 0,
+      "unresolved_imports": 0
+    },
+    "test": {
+      "erosion": 0,
+      "cognitive_complexity": 0,
+      "duplication": 0,
+      "verbosity": 0,
+      "import_cycles": 0,
+      "hazards": 0,
+      "unresolved_imports": 0
+    },
+    "generated": {},
+    "vendored": {},
+    "unused_dependencies": 0,
+    "unlisted_dependencies": 0,
+    "dev_in_production_dependencies": 0,
+    "type_only_dependencies": 0,
+    "test_only_dependencies": 0,
+    "unused_optional_dependencies": 0,
+    "dependency_catalogs_and_overrides": 0,
+    "unlisted_binaries": 0
+  },
+  "regression_limits": {
+    "per_file": true
+  },
+  "languages": [
+    {
+      "plugin": "typescript-javascript",
+      "include": [
+        "desktop",
+        "extension",
+        "tests"
+      ],
+      "exclude": []
+    },
+    {
+      "plugin": "rust",
+      "include": [
+        "desktop",
+        "receiver"
+      ],
+      "exclude": []
+    },
+    {
+      "plugin": "python",
+      "include": [
+        "receiver",
+        "scripts"
+      ],
+      "exclude": []
+    },
+    {
+      "plugin": "sql",
+      "include": [
+        "receiver"
+      ],
+      "exclude": []
+    },
+    {
+      "plugin": "shell",
+      "include": [
+        "desktop"
+      ],
+      "exclude": []
+    },
+    {
+      "plugin": "css",
+      "include": [
+        "extension"
+      ],
+      "exclude": []
+    }
+  ],
+  "dialects": {
+    "sql": [
+      {
+        "dialect": "sqlite",
+        "include": [
+          "receiver/src"
+        ]
+      }
+    ]
+  },
+  "coverage_reports": []
+  // Optional: uncomment to hold every new file to a strict bar in codeint diff (add a comma above).
+  // "new_file_budgets": {
+  //   "production": {
+  //     "erosion": 0,
+  //     "cognitive_complexity": 0,
+  //     "hazards": 0,
+  //     "boundaries": 0
+  //   }
+  // }
+  // Optional: uncomment to enforce Import boundaries between discovered Workspace packages (add a comma above).
+  // "boundaries": {
+  //   "zones": {
+  //     "app": { "patterns": ["desktop/app/**"] },
+  //     "core": { "patterns": ["desktop/core/**"] }
+  //   },
+  //   "rules": []
+  // }
+}

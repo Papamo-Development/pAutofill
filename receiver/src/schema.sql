@@ -14,3 +14,8 @@ CREATE TABLE IF NOT EXISTS plus_sessions (
   CREATE TABLE IF NOT EXISTS authenticator_vaults (
     owner INTEGER PRIMARY KEY REFERENCES owners(id), revision INTEGER NOT NULL, ciphertext TEXT NOT NULL
   );
+
+CREATE TABLE IF NOT EXISTS authenticator_rekeys (
+    subject TEXT PRIMARY KEY, batch TEXT NOT NULL, writer TEXT NOT NULL,
+    pending INTEGER NOT NULL CHECK (pending IN (0,1))
+);

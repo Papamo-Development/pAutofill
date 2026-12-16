@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "source_sets": {
+    "production": {
+      "cognitive_complexity": {
+        "ceiling": 0.3231,
+        "metric_version": 4
+      },
+      "duplication": {
+        "ceiling": 0.0171,
+        "metric_version": 4
+      },
+      "erosion": {
+        "ceiling": 0.4731,
+        "metric_version": 4
+      },
+      "hazards": {
+        "ceiling": 0.0004,
+        "metric_version": 4
+      },
+      "import_cycles": {
+        "ceiling": 0.0,
+        "metric_version": 5
+      },
+      "orphan_files": {
+        "ceiling": 0.0,
+        "metric_version": 4
+      },
+      "package_cycles": {
+        "ceiling": 0.0,
+        "metric_version": 1
+      },
+      "unresolved_imports": {
+        "ceiling": 0.0,
+        "metric_version": 1
+      },
+      "verbosity": {
+        "ceiling": 0.0004,
+        "metric_version": 5
+      }
+    },
+    "test": {
+      "cognitive_complexity": {
+        "ceiling": 0.2787,
+        "metric_version": 4
+      },
+      "duplication": {
+        "ceiling": 0.0296,
+        "metric_version": 4
+      },
+      "erosion": {
+        "ceiling": 0.2538,
+        "metric_version": 4
+      },
+      "hazards": {
+        "ceiling": 0.0,
+        "metric_version": 4
+      },
+      "import_cycles": {
+        "ceiling": 0.0,
+        "metric_version": 5
+      },
+      "unresolved_imports": {
+        "ceiling": 0.0,
+        "metric_version": 1
+      },
+      "verbosity": {
+        "ceiling": 0.0,
+        "metric_version": 5
+      }
+    },
+    "generated": {
+      "cognitive_complexity": {
+        "ceiling": 0.5179,
+        "metric_version": 4
+      },
+      "duplication": {
+        "ceiling": 1.0,
+        "metric_version": 4
+      },
+      "erosion": {
+        "ceiling": 0.1485,
+        "metric_version": 4
+      },
+      "hazards": {
+        "ceiling": 0.0,
+        "metric_version": 4
+      },
+      "import_cycles": {
+        "ceiling": 0.0,
+        "metric_version": 5
+      },
+      "unresolved_imports": {
+        "ceiling": 0.0,
+        "metric_version": 1
+      },
+      "verbosity": {
+        "ceiling": 0.0,
+        "metric_version": 5
+      }
+    }
+  },
+  "dependencies": {
+    "dependency_catalogs_and_overrides": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    },
+    "dev_in_production_dependencies": {
+      "ceiling": 0.0,
+      "metric_version": 3
+    },
+    "test_only_dependencies": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    },
+    "type_only_dependencies": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    },
+    "unlisted_binaries": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    },
+    "unlisted_dependencies": {
+      "ceiling": 0.0,
+      "metric_version": 4
+    },
+    "unused_dependencies": {
+      "ceiling": 0.0274,
+      "metric_version": 4
+    },
+    "unused_optional_dependencies": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    }
+  }
+}

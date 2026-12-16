@@ -380,7 +380,7 @@ fn target(login: &super::state::Login, now: i64) -> Option<Target> {
     let self_hosted = login.account.is_none()
         && pair.subject.is_none()
         && !pair.token.is_empty()
-        && pair.key.chars().count() == 32;
+        && pautofill_core::sms::valid_archive_key(&pair.key);
     self_hosted.then(|| Target {
         account: None,
         server: pair.server.clone(),
@@ -467,12 +467,13 @@ async fn sync_once(shared: &Arc<Shared>, target: &Target) -> Result<(), SyncErro
                 .collect::<Result<Vec<_>, _>>()?;
             let put = match &target.account {
                 Some(account) => {
-                    vault::put(
+                    vault::put_shared(
                         &shared.client,
                         &target.server,
                         &account.token,
                         snapshot.revision,
                         &items,
+                        &target.pair.key,
                     )
                     .await
                 }

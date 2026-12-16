@@ -4,3 +4,5 @@ pre-commit:
       run: cargo fmt --all -- --check
     - name: Clippy
       run: cargo clippy --locked --all-targets -- -D warnings
+    - name: CodeInt
+      run: npx --yes codeint@0.13.3 check --format text

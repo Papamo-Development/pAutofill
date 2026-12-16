@@ -113,19 +113,26 @@
   /** The 32-character archive key from the 12 recovery words or the original key; null if wrong. */
   async function recoveryKey(input) {
     const value = input.trim();
-    if (value.length === 32 && !/\s/.test(value)) return value;
+    if ((value.length === 32 && !/\s/.test(value)) || /^[0-9a-f]{64}$/.test(value)) return value;
     // Anything but letters separates words, so the numbered list copied from a kit
     // ("01view02rocket…") reads as well as words typed with spaces.
     const words = value.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    if (words.length !== 12) return null;
+    if (![12,24].includes(words.length)) return null;
     const list = await (await fetch(api.runtime.getURL("english.json"))).json();
     const indexes = words.map(word => list.indexOf(word));
     if (indexes.includes(-1)) return null;
     const bits = indexes.map(i => i.toString(2).padStart(11,"0")).join("");
-    const entropy = Uint8Array.from(bits.slice(0,128).match(/.{8}/g), b => parseInt(b,2));
+    const size = words.length === 24 ? 256 : 128;
+    const entropy = Uint8Array.from(bits.slice(0,size).match(/.{8}/g), b => parseInt(b,2));
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", entropy));
-    if (parseInt(bits.slice(128),2) !== (digest[0] >> 4)) return null;
-    return Array.from(entropy, b => b.toString(16).padStart(2,"0")).join("");
+    if (parseInt(bits.slice(size),2) !== (digest[0] >> (size === 256 ? 0 : 4))) return null;
+    let bytes = entropy;
+    if (size === 256) {
+      const root = await crypto.subtle.importKey("raw",entropy,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+      bytes = new Uint8Array(await crypto.subtle.sign("HMAC",root,new TextEncoder().encode("pSMS archive encryption v2")));
+      entropy.fill(0);
+    }
+    return Array.from(bytes, b => b.toString(16).padStart(2,"0")).join("");
   }
 
   // The recovery kit PDF, as desktop/app/src/backend/recovery.rs reads it. Kits from the pVault
@@ -205,8 +212,8 @@
       if (inflated) contents.push(inflated);
     }
     const texts = contents.flatMap(drawnText);
-    const number = s => /^\d\d$/.test(s) && +s >= 1 && +s <= 12 ? +s : 0;
-    const words = new Array(12).fill(null);
+    const number = s => /^\d\d$/.test(s) && +s >= 1 && +s <= 24 ? +s : 0;
+    const words = new Array(24).fill(null);
     texts.forEach((text, i) => {
       const parts = text.split(/\s+/).filter(Boolean);
       const n = number(parts[0] ?? "");
@@ -214,7 +221,8 @@
       if (parts.length === 2) words[n - 1] = parts[1].toLowerCase();
       else if (parts.length === 1 && /^[a-z]+$/.test(texts[i + 1] ?? "")) words[n - 1] = texts[i + 1];
     });
-    if (words.every(Boolean)) return recoveryKey(words.join(" "));
+    const kit = words.slice(12).some(Boolean) ? words : words.slice(0,12);
+    if (kit.every(Boolean)) return recoveryKey(kit.join(" "));
     const key = texts.find(t => t.length === 32 && !t.includes(" ") && /^[\x21-\x7e]+$/.test(t));
     return key ?? null;
   }
@@ -225,7 +233,7 @@
     username = username.trim();
     if (!username || !password) throw Error("Enter your username and password.");
     const key = words?.trim() ? await recoveryKey(words) : null;
-    if (words?.trim() && !key) throw Error("Check your 12 recovery words.");
+    if (words?.trim() && !key) throw Error("Check your recovery words.");
     const grant = await call("sign-in", {username, password});
     const hex = value => /^[0-9a-f]{64}$/.test(value ?? "");
     if (grant.version !== 1 || !grant.subject || !grant.username || !hex(grant.autofill?.token) || !hex(grant.sms?.token)
@@ -253,7 +261,7 @@
    *  message to show. */
   async function addKey(words) {
     const key = typeof words === "string" ? await recoveryKey(words) : await kitKey(words);
-    if (!key) throw Error(typeof words === "string" ? "Check your 12 recovery words." : "This file doesn't look like a pVault recovery kit.");
+    if (!key) throw Error(typeof words === "string" ? "Check your recovery words." : "This file doesn't look like a pVault recovery kit.");
     const {autofillAccount:a, smsGrant} = await api.storage.session.get(["autofillAccount","smsGrant"]);
     if (!a || !smsGrant) throw Error("Sign in again.");
     const pair = {personalKit:true, key, token:smsGrant.token, server:smsGrant.server, subject:a.subject, username:a.username};
@@ -282,5 +290,8 @@
     await api.storage.session.set({locked:false});
   }
 
-  globalThis.pautofillLock = {IDLE, isLocked, lockNow, touch, unlock, signIn, addKey, page, who, recoveryKey, kitKey, forget};
+  function archiveBytes(text) {
+    return /^[0-9a-f]{64}$/.test(text) ? Uint8Array.from(text.match(/../g), b => parseInt(b,16)) : new TextEncoder().encode(text);
+  }
+  globalThis.pautofillLock = {archiveBytes, IDLE, isLocked, lockNow, touch, unlock, signIn, addKey, page, who, recoveryKey, kitKey, forget};
 })();

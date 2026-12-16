@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
+import {createHmac} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {deflateSync} from "node:zlib";
 
@@ -79,6 +80,10 @@ const restart = () => { areas.session = new Map(); };
 test("recovery words become the archive key", async () => {
   expect(await lock.recoveryKey(words)).toBe("0".repeat(32));
   expect(await lock.recoveryKey("abandon ".repeat(12).trim())).toBeNull();
+  const shared = "abandon ".repeat(23) + "art";
+  const device = createHmac("sha256", Buffer.alloc(32)).update("pSMS archive encryption v2").digest("hex");
+  expect((await lock.recoveryKey(shared)) === device).toBe(true);
+  expect(await lock.recoveryKey("abandon ".repeat(24))).toBeNull();
   // The numbered list copied from a kit.
   const numbered = words.split(" ").map((w, i) => String(i + 1).padStart(2, "0") + w).join("");
   expect(await lock.recoveryKey(numbered)).toBe("0".repeat(32));
@@ -96,7 +101,7 @@ test("signing in keeps the login under the password, never the password itself",
   expect(JSON.stringify([...areas.local.values()])).not.toContain("right");
   expect(JSON.stringify(kept)).not.toContain(hex("a"));
   await expect(lock.signIn("ana", "wrong", words)).rejects.toThrow("Wrong username or password.");
-  await expect(lock.signIn("ana", "right", "not twelve words")).rejects.toThrow("Check your 12 recovery words.");
+  await expect(lock.signIn("ana", "right", "not twelve words")).rejects.toThrow("Check your recovery words.");
 });
 
 test("after a browser restart the password alone brings the login back", async () => {
@@ -146,7 +151,7 @@ test("signing in without the recovery words asks for them next, once, and keeps 
   await lock.signIn("ana", "right");
   expect(await lock.page()).toBe("recovery");
   expect(areas.local.get("lastUsername")).toBe("ana");
-  await expect(lock.addKey("not the words")).rejects.toThrow("Check your 12 recovery words.");
+  await expect(lock.addKey("not the words")).rejects.toThrow("Check your recovery words.");
   await lock.addKey(words);
   expect(await lock.page()).toBe(null);
   // Locked and unlocked again with the password, the key added later comes back too.

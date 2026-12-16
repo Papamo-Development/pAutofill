@@ -51,7 +51,7 @@ impl Pair {
         self.personal_kit == Some(true)
             && self.subject.as_deref() == Some(account.subject.as_str())
             && self.server == HOSTED_SMS_SERVER
-            && self.key.chars().count() == 32
+            && crate::sms::valid_archive_key(&self.key)
     }
 }
 

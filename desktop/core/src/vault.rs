@@ -39,6 +39,10 @@ pub enum VaultError {
     /// 409: another device wrote first; read and merge again.
     #[error("Another device is updating the vault. Try again.")]
     Conflict,
+    #[error("Reconnect with the current pVault recovery kit.")]
+    StaleKit,
+    #[error("Recovery kit migration is in progress. Try again after it finishes.")]
+    Migrating,
     /// 413.
     #[error("The encrypted vault exceeds the sync size limit.")]
     TooLarge,
@@ -55,7 +59,7 @@ pub enum VaultError {
     #[error("Your pVault browser token was refused. Reconnect your server.")]
     TokenRefused,
     /// The items do not open with this key, or are not valid vault items.
-    #[error("Could not unlock the backup. Reconnect with the original pVault recovery kit.")]
+    #[error("Could not unlock the backup. Reconnect with the current pVault recovery kit.")]
     Locked,
     #[error("The vault service answered with HTTP {0}")]
     Status(u16),
@@ -316,6 +320,8 @@ fn status_error(status: u16) -> VaultError {
         401 => VaultError::Unauthorized,
         403 => VaultError::Forbidden,
         409 => VaultError::Conflict,
+        412 => VaultError::StaleKit,
+        423 => VaultError::Migrating,
         413 => VaultError::TooLarge,
         422 => VaultError::OverLimit,
         other => VaultError::Status(other),
@@ -405,7 +411,34 @@ pub async fn put(
     revision: u64,
     items: &[String],
 ) -> Result<(), VaultError> {
-    put_at(client, &endpoint(base), token, revision, items).await
+    put_at(client, &endpoint(base), token, revision, items, None).await
+}
+
+/// Writes with proof of the currently unlocked shared recovery key.
+pub async fn put_shared(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    revision: u64,
+    items: &[String],
+    device_key: &str,
+) -> Result<(), VaultError> {
+    if device_key.len() != 64 {
+        return put(client, base, token, revision, items).await;
+    }
+    let mut hash = Sha256::new();
+    hash.update(b"pVault/authenticator-writer/v2:");
+    hash.update(device_key.as_bytes());
+    let writer = Zeroizing::new(js::hex(&hash.finalize()));
+    put_at(
+        client,
+        &endpoint(base),
+        token,
+        revision,
+        items,
+        Some(writer.as_str()),
+    )
+    .await
 }
 
 /// Replaces a self-hosted pVault server's vault at `revision`.
@@ -422,6 +455,7 @@ pub async fn put_self_hosted(
         token,
         revision,
         items,
+        None,
     )
     .await
     .map_err(self_hosted_error)
@@ -433,9 +467,13 @@ async fn put_at(
     token: &str,
     revision: u64,
     items: &[String],
+    writer: Option<&str>,
 ) -> Result<(), VaultError> {
-    let response = client
-        .put(url)
+    let mut request = client.put(url);
+    if let Some(writer) = writer {
+        request = request.header("x-pvault-writer", writer);
+    }
+    let response = request
         .bearer_auth(token)
         .timeout(TIMEOUT)
         .json(&serde_json::json!({ "revision": revision, "items": items }))
