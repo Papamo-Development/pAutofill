@@ -14,6 +14,7 @@ use windows::Win32::{
         QueryFullProcessImageNameW,
     },
     UI::{
+        Accessibility::{IUIAutomation, IUIAutomationElement},
         HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
         Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -33,26 +34,28 @@ pub fn can_type() -> bool {
 /// Nothing to ask for on Windows.
 pub fn request_typing_permission() {}
 
-/// Types text into the app in front, one character at a time.
+/// Submits the text as one batch of Unicode keyboard events.
 pub fn type_text(text: &str) {
-    for unit in text.encode_utf16() {
-        let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VIRTUAL_KEY(0),
-                    wScan: unit,
-                    dwFlags: KEYEVENTF_UNICODE | flags,
-                    time: 0,
-                    dwExtraInfo: 0,
+    let keys: Vec<_> = text
+        .encode_utf16()
+        .flat_map(|unit| {
+            let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(0),
+                        wScan: unit,
+                        dwFlags: KEYEVENTF_UNICODE | flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
                 },
-            },
-        };
-        let keys = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
-        // SAFETY: the array holds two fully initialised keyboard inputs of the size given.
-        unsafe { SendInput(&keys, size_of::<INPUT>() as i32) };
-        std::thread::sleep(Duration::from_millis(8));
-    }
+            };
+            [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)]
+        })
+        .collect();
+    // One input batch keeps the characters together in the system input stream.
+    unsafe { SendInput(&keys, size_of::<INPUT>() as i32) };
 }
 
 /// A rectangle on screen in the toolkit's points: pixels divided by the scale of the display
@@ -138,14 +141,14 @@ mod caret {
     };
 
     /// COM on this thread, for as long as the value lives.
-    struct Com;
+    pub(super) struct Com;
     impl Com {
-        fn start() -> Option<Self> {
+        pub(super) fn start() -> Option<Self> {
             // SAFETY: plain initialisation of a thread nothing else has set up; it is undone
             // in `drop` only when it succeeded.
             unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
                 .is_ok()
-                .then_some(Self)
+                .then(|| Self)
         }
     }
     impl Drop for Com {
@@ -445,27 +448,144 @@ pub fn frontmost_app() -> Option<String> {
     path.rsplit(['\\', '/']).next().map(str::to_lowercase)
 }
 
-/// The window that had the keyboard before the picker took it.
-#[derive(Clone, Copy)]
-pub struct Front(HWND);
-
-pub fn front() -> Front {
-    // SAFETY: takes no arguments; the answer may be null.
-    Front(unsafe { GetForegroundWindow() })
+/// The window and native keyboard focus that existed when the shortcut was pressed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct KeyboardFocus {
+    window: usize,
+    control: usize,
+    thread: u32,
+    process: u32,
 }
 
-/// Gives the keyboard back before a code is typed. Windows decides for itself which window
-/// comes forward when the picker closes, and it is not always the one the picker was for.
-pub fn refocus(front: Front) {
-    if front.0.is_invalid() {
-        return;
-    }
-    // SAFETY: the handle is only compared and asked forward; a window that has since closed
-    // makes the request fail, which is ignored.
-    unsafe {
-        if GetForegroundWindow() != front.0 {
-            let _ = SetForegroundWindow(front.0);
+impl KeyboardFocus {
+    fn current() -> Option<Self> {
+        use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo};
+        let mut gui = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let mut process = 0;
+        // SAFETY: the handles are only queried and the output structures live through the calls.
+        unsafe {
+            let window = GetForegroundWindow();
+            let thread = GetWindowThreadProcessId(window, Some(&raw mut process));
+            if thread == 0
+                || GetGUIThreadInfo(thread, &raw mut gui).is_err()
+                || gui.hwndActive != window
+                || gui.hwndFocus.is_invalid()
+            {
+                return None;
+            }
+            Some(Self {
+                window: window.0 as usize,
+                control: gui.hwndFocus.0 as usize,
+                thread,
+                process,
+            })
         }
+    }
+
+    fn activate(self) {
+        let window = HWND(self.window as *mut _);
+        let mut process = 0;
+        // SAFETY: validate the saved window's owner before requesting foreground activation.
+        unsafe {
+            if GetWindowThreadProcessId(window, Some(&raw mut process)) == self.thread
+                && process == self.process
+                && GetForegroundWindow() != window
+            {
+                let _ = SetForegroundWindow(window);
+            }
+        }
+    }
+
+    fn fill_when_focused(self, field: Option<&(IUIAutomation, IUIAutomationElement)>, code: &str) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        let mut requested_focus = false;
+        while std::time::Instant::now() < deadline {
+            if let Some(current) = KeyboardFocus::current()
+                && current.window == self.window
+                && current.process == self.process
+                && current.thread == self.thread
+            {
+                // Browser fields can share a native window. Compare their automation
+                // elements and request focus on the original field if it moved.
+                let matches = field.is_none_or(|(automation, field)| unsafe {
+                    automation
+                        .GetFocusedElement()
+                        .and_then(|current| automation.CompareElements(field, &current))
+                        .is_ok_and(windows::core::BOOL::as_bool)
+                });
+                if matches
+                    && KeyboardFocus::current() == Some(self)
+                    && std::time::Instant::now() < deadline
+                {
+                    type_text(code);
+                    return;
+                }
+                if !matches
+                    && !requested_focus
+                    && KeyboardFocus::current() == Some(current)
+                    && std::time::Instant::now() < deadline
+                    && let Some((_, field)) = field
+                {
+                    requested_focus = true;
+                    unsafe {
+                        let _ = field.SetFocus();
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+}
+
+pub struct Front {
+    native: Option<KeyboardFocus>,
+    fill: std::sync::mpsc::Sender<String>,
+}
+
+pub fn front() -> Front {
+    use windows::Win32::{
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        UI::Accessibility::CUIAutomation,
+    };
+    let native = KeyboardFocus::current();
+    let (fill, selected) = std::sync::mpsc::channel::<String>();
+    let (captured, ready) = std::sync::mpsc::channel();
+    if let Some(target) = native {
+        // Keep the automation element on its original COM thread until selection or dismissal.
+        std::thread::spawn(move || {
+            let com = caret::Com::start();
+            // SAFETY: COM interfaces are created, used and dropped on this worker.
+            let field = com.as_ref().and_then(|_| unsafe {
+                let automation: IUIAutomation =
+                    CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+                let field = automation.GetFocusedElement().ok()?;
+                Some((automation, field))
+            });
+            if KeyboardFocus::current() != Some(target) || captured.send(()).is_err() {
+                return;
+            }
+            let Ok(code) = selected.recv() else { return };
+            target.fill_when_focused(field.as_ref(), &code);
+        });
+        // If an app hangs in UI Automation, discard the request before opening the picker.
+        let _ = ready.recv_timeout(Duration::from_millis(700));
+    }
+    Front { native, fill }
+}
+
+impl Front {
+    /// Request activation while the picker still owns the foreground.
+    pub fn activate(&self) {
+        if let Some(target) = self.native {
+            target.activate();
+        }
+    }
+
+    pub fn type_when_focused(&self, text: String) {
+        let _ = self.fill.send(text);
     }
 }
 

@@ -17,6 +17,14 @@ pub fn can_type() -> bool {
 
 /// Types text into the app in front, one character at a time.
 pub fn type_text(text: &str) {
+    send_text(text, |event| event.post(CGEventTapLocation::HID));
+}
+
+pub fn type_into(pid: i32, text: &str) {
+    send_text(text, |event| event.post_to_pid(pid));
+}
+
+fn send_text(text: &str, post: impl Fn(&CGEvent)) {
     let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else {
         return;
     };
@@ -24,7 +32,7 @@ pub fn type_text(text: &str) {
         for down in [true, false] {
             if let Ok(event) = CGEvent::new_keyboard_event(source.clone(), 0, down) {
                 event.set_string(&ch.to_string());
-                event.post(CGEventTapLocation::HID);
+                post(&event);
             }
         }
         std::thread::sleep(Duration::from_millis(8));
@@ -115,6 +123,11 @@ mod ax {
     }
 
     impl Owned {
+        pub fn same(&self, other: &Self) -> bool {
+            // SAFETY: both owned references outlive the comparison.
+            unsafe { core_foundation::base::CFEqual(self.0, other.0) != 0 }
+        }
+
         pub fn attribute(&self, name: &'static str) -> Option<Owned> {
             let name = CFString::from_static_string(name);
             let mut value: CFTypeRef = std::ptr::null();
@@ -334,17 +347,78 @@ pub fn frontmost_app() -> Option<String> {
     }
 }
 
-/// The window that had the keyboard before the picker took it.
-#[derive(Clone, Copy)]
-pub struct Front;
-
-pub fn front() -> Front {
-    Front
+/// The keyboard destination from before either Touch ID or the picker took focus.
+pub struct Front {
+    pid: Option<i32>,
+    window: Option<ax::Owned>,
+    field: Option<ax::Owned>,
 }
 
-/// Gives the keyboard back before a code is typed. macOS does this by itself when the picker
-/// closes.
-pub fn refocus(_front: Front) {}
+pub fn front() -> Front {
+    let pid = frontmost_pid();
+    let app = pid.and_then(ax::app);
+    Front {
+        pid,
+        window: app
+            .as_ref()
+            .and_then(|app| app.attribute("AXFocusedWindow")),
+        field: app.and_then(|app| app.attribute("AXFocusedUIElement")),
+    }
+}
+
+impl Front {
+    pub fn activate(&self) -> Option<i32> {
+        use objc2::{class, msg_send, runtime::AnyObject};
+        let pid = self.pid?;
+        // SAFETY: AppKit looks up a live application by pid. The object is used immediately.
+        unsafe {
+            let app: *mut AnyObject = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+            if app.is_null() {
+                return None;
+            }
+            let picker: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let can_yield: bool =
+                msg_send![picker, respondsToSelector: objc2::sel!(yieldActivationToApplication:)];
+            let requested: bool = if can_yield {
+                let (): () = msg_send![picker, yieldActivationToApplication: app];
+                let current: *mut AnyObject =
+                    msg_send![class!(NSRunningApplication), currentApplication];
+                msg_send![app, activateFromApplication: current, options: 0usize]
+            } else {
+                // NSApplicationActivateIgnoringOtherApps on macOS 13.
+                msg_send![app, activateWithOptions: 2usize]
+            };
+            if !requested && frontmost_pid() != Some(pid) {
+                return None;
+            }
+        }
+        Some(pid)
+    }
+
+    /// Activation and accessibility focus changes can take several run-loop turns.
+    pub fn restore_field(&self, pid: i32) -> bool {
+        if frontmost_pid() != Some(pid) {
+            return false;
+        }
+        let Some(app) = ax::app(pid) else {
+            return false;
+        };
+        for (saved, attribute, focus) in [
+            (&self.window, "AXFocusedWindow", "AXMain"),
+            (&self.field, "AXFocusedUIElement", "AXFocused"),
+        ] {
+            if let Some(saved) = saved
+                && !app
+                    .attribute(attribute)
+                    .is_some_and(|current| saved.same(&current))
+            {
+                saved.enable(focus);
+                return false;
+            }
+        }
+        true
+    }
+}
 
 /// Asks macOS to let pAutofill type: shows the system's own request and opens the
 /// Accessibility pane of System Settings, where pAutofill is switched on.

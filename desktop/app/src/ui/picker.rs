@@ -34,7 +34,7 @@ pub struct Picker {
     /// The app the picker was opened over: authenticator use is remembered under it.
     context: String,
     /// The window that had the keyboard when the picker opened, which a code is typed into.
-    front: platform::Front,
+    front: Rc<platform::Front>,
     /// The arrow, where the picker draws it itself instead of in a window of its own.
     arrow: Option<Arrow>,
 }
@@ -491,7 +491,13 @@ impl Picker {
 }
 
 /// Closes the picker and types the code into the app that had focus.
-fn fill(item: &Item, context: &str, front: platform::Front, window: &mut Window, cx: &mut App) {
+fn fill(
+    item: &Item,
+    context: &str,
+    front: &Rc<platform::Front>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     // An entry just used is the likeliest one wanted next time, so it leads "Recent".
     if item.section == Section::Totp
         && let Some(service) = cx.try_global::<crate::Service>()
@@ -499,13 +505,27 @@ fn fill(item: &Item, context: &str, front: platform::Front, window: &mut Window,
         service.0.record_use(context, &item.id);
     }
     let code = item.code.to_string();
-    // While the picker still has the keyboard, so the system lets it hand it on.
-    platform::refocus(front);
+    #[cfg(target_os = "windows")]
+    front.activate();
     close(window, cx);
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(120));
-        platform::type_text(&code);
-    });
+    #[cfg(target_os = "macos")]
+    let front = Rc::clone(front);
+    #[cfg(target_os = "macos")]
+    cx.spawn(async move |cx| {
+        let Some(pid) = front.activate() else { return };
+        for _ in 0..40 {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(25))
+                .await;
+            if front.restore_field(pid) {
+                std::thread::spawn(move || platform::type_into(pid, &code));
+                break;
+            }
+        }
+    })
+    .detach();
+    #[cfg(target_os = "windows")]
+    front.type_when_focused(code);
 }
 
 /// The pAutofill mark, the same image the extension uses.
@@ -522,7 +542,7 @@ pub fn logo() -> std::sync::Arc<Image> {
 
 /// The shortcut while locked: Touch ID or Windows Hello, where they unlock, then the picker
 /// over the app in front. Only the Papamo password left, the shortcut opens the lock screen.
-fn unlock_then_open(cx: &mut App) {
+fn unlock_then_open(target: Target, cx: &mut App) {
     use std::sync::atomic::{AtomicBool, Ordering};
     // One question at a time, however often the shortcut is pressed.
     static ASKING: AtomicBool = AtomicBool::new(false);
@@ -554,7 +574,7 @@ fn unlock_then_open(cx: &mut App) {
         ASKING.store(false, Ordering::SeqCst);
         if confirmed {
             service.unlock_by_system();
-            cx.update(toggle);
+            cx.update(|cx| open(target, cx));
         }
     })
     .detach();
@@ -565,18 +585,49 @@ pub fn toggle(cx: &mut App) {
         dismiss(cx);
         return;
     }
+    #[cfg(target_os = "windows")]
+    let front = Rc::new(platform::front());
+    let context = platform::frontmost_app().unwrap_or_default();
+    let anchor = platform::focused_field().or_else(platform::pointer);
+    #[cfg(target_os = "macos")]
+    let front = Rc::new(platform::front());
+    let target = Target {
+        context,
+        anchor,
+        front,
+    };
+    if cx
+        .try_global::<crate::Service>()
+        .is_some_and(|s| s.0.locked())
+        && std::env::var_os("PAUTOFILL_DEMO").is_none()
+    {
+        unlock_then_open(target, cx);
+        return;
+    }
+    open(target, cx);
+}
+
+/// Captured by the shortcut before an authentication prompt can take the keyboard.
+struct Target {
+    context: String,
+    anchor: Option<platform::ScreenRect>,
+    front: Rc<platform::Front>,
+}
+
+fn open(target: Target, cx: &mut App) {
     if let Some(service) = cx.try_global::<crate::Service>() {
         if service.0.locked() && std::env::var_os("PAUTOFILL_DEMO").is_none() {
-            unlock_then_open(cx);
             return;
         }
         service.0.touch();
     }
+    let Target {
+        context,
+        anchor,
+        front,
+    } = target;
     let size = size(px(340.), px(HEIGHT));
-    // The app in front now, before the picker takes its place.
-    let context = platform::frontmost_app().unwrap_or_default();
-    let front = platform::front();
-    let (bounds, arrow, display) = place(size, cx);
+    let (bounds, arrow, display) = place(size, anchor, cx);
     // On Windows the window reaches past the panel on every side, leaving room for the
     // arrow and the shadow, which pAutofill draws there itself.
     let frame = if WINDOWS {
@@ -892,12 +943,16 @@ const SHADE: f32 = 20.;
 /// Puts the picker just under the focused field's text cursor with its arrow on the cursor, or
 /// above it when there is no room below; at the pointer when the field cannot be found;
 /// otherwise mid-screen with no arrow.
-fn place(size: Size<Pixels>, cx: &App) -> (Bounds<Pixels>, Option<Arrow>, Option<DisplayId>) {
+fn place(
+    size: Size<Pixels>,
+    anchor: Option<platform::ScreenRect>,
+    cx: &App,
+) -> (Bounds<Pixels>, Option<Arrow>, Option<DisplayId>) {
     const GAP: f32 = 2.;
     const EDGE: f32 = 6.;
     // How far the panel stands off the cursor: room for the arrow.
     const REACH: f32 = ARROW;
-    let Some(anchor) = platform::focused_field().or_else(platform::pointer) else {
+    let Some(anchor) = anchor else {
         return (Bounds::centered(None, size, cx), None, None);
     };
     let at = point(px(anchor.x as f32), px(anchor.y as f32));
@@ -1061,7 +1116,7 @@ impl Render for Picker {
                     "escape" => close(window, cx),
                     "enter" => {
                         if let Some(item) = this.matches().get(this.selected) {
-                            fill(item, &this.context.clone(), this.front, window, cx);
+                            fill(item, &this.context.clone(), &this.front, window, cx);
                         }
                     }
                     "down" => this.step(1, cx),
@@ -1248,7 +1303,7 @@ impl Render for Picker {
                                     .on_click(
                                         cx.listener(move |this, _, window, cx| {
                                             let context = this.context.clone();
-                                            fill(&picked, &context, this.front, window, cx);
+                                            fill(&picked, &context, &this.front, window, cx);
                                         }),
                                     )
                                     .gap_3()
