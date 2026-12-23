@@ -311,7 +311,7 @@ const envelope = async event => {
   return JSON.stringify({key: b64(wrapped), iv: b64(iv), cipher: b64(cipher)});
 };
 const events = [
-  {kind: "otp", value: "482913", sender: "alerts@bank.example", expires: 1700000300000},
+  {kind: "otp", value: "482913", sender: "alerts@bank.example", inbox: "me@work.example", expires: 1700000300000},
   {kind: "otp", value: "1234", expires: 1700000300000},
   {kind: "setup-code", value: "032105", sender: "autofill-test@papamo.dev", proof: "ab".repeat(24), expires: 1700000300000},
   {kind: "gmail-confirmation", value: "https://mail.google.com/mail/vf-abc123", expires: 1700000300000},

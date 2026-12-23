@@ -256,6 +256,7 @@ async fn fetch_recent(shared: &Arc<Shared>, pair: &Pair) -> Result<(), Failure> 
             found.push(HeldCode {
                 id,
                 name: suggestion.sender,
+                inbox: None,
                 code: suggestion.code,
                 received: received_ms,
                 expires,
@@ -341,6 +342,23 @@ fn email_failure(error: EmailError) -> Failure {
     }
 }
 
+/// Reads the connected inboxes for Settings. Codes arrive without the list, so a failure keeps
+/// the last one.
+async fn load_inboxes(shared: &Shared, account: &Account, server: &str) {
+    if let Ok(inboxes) = email::inboxes(&shared.client, server, &account.token).await {
+        let current = shared.with(|s| {
+            let current = s.login.subject() == Some(account.subject.as_str());
+            if current {
+                s.inboxes = inboxes;
+            }
+            current
+        });
+        if current {
+            shared.changed();
+        }
+    }
+}
+
 async fn run_email(shared: Arc<Shared>, account: Account, server: String) -> Result<(), Failure> {
     shared.with(|s| s.email = EmailState::Connecting);
     shared.changed();
@@ -359,6 +377,7 @@ async fn run_email(shared: Arc<Shared>, account: Account, server: String) -> Res
         shared.with(|s| s.email_address = Some((account.subject.clone(), address.clone())));
         address
     };
+    load_inboxes(&shared, &account, &server).await;
     // RSA key generation takes a moment; keep it off the async workers.
     let keypair = tokio::task::spawn_blocking(email::Keypair::generate)
         .await
@@ -378,7 +397,13 @@ async fn run_email(shared: Arc<Shared>, account: Account, server: String) -> Res
                     && event.is_well_formed()
                     && let Some(ttl) = event.ttl_ms(now_ms())
                 {
-                    shared.receive_email(event.value.clone(), now_ms() + ttl, event.sender.clone());
+                    shared.receive_email(&event, now_ms() + ttl);
+                    if let Some(inbox) = &event.inbox
+                        && !shared.with(|s| s.inboxes.iter().any(|i| i.email == *inbox))
+                    {
+                        // Connected in the extension or pVault since this stream opened.
+                        load_inboxes(&shared, &account, &server).await;
+                    }
                 }
             }
             // A line that does not open is skipped, as in the extension.

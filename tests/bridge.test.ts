@@ -188,6 +188,10 @@ test("an email code is offered once even when the setup tab and the app both del
   const used = bridge.remember([], "123456", now + 60000, now);
   expect(bridge.chooseEmail(tab, app, used, now)).toBeNull();
   expect(bridge.chooseEmail(tab, {...app, code: "654321"}, used, now)).toEqual({offer: "app:x", expires: app.expires});
+  // Either source says which connected inbox the email came to.
+  expect(bridge.chooseEmail({...tab, inbox: "me@work.example"}, app, [], now)).toEqual({offer: "tab-1", expires: tab.expires, inbox: "me@work.example"});
+  expect(bridge.chooseEmail(null, {...app, inbox: "me@work.example"}, [], now)).toEqual({offer: "app:x", expires: app.expires, inbox: "me@work.example"});
+  expect(bridge.emailEvent(JSON.stringify({code: "123456", expires: now + 1000, inbox: "me@work.example"}), now).inbox).toBe("me@work.example");
   // The self-hosted receiver tab passes its code directly, as before.
   const direct = {code: "111111", expires: now + 60000, sender: "email alias", verified: false};
   expect(bridge.chooseEmail(direct, null, [], now)).toBe(direct);
@@ -201,6 +205,9 @@ test("recent codes keep one row when both sources list the same email", async ()
   await recentCodes.add([{owner: "account:42", source: "Email", label: "shop@example.com", code: "123456", expires: now + 300000}]);
   await recentCodes.add([{owner: "account:42", source: "Email", label: "", code: "123456", expires: now + 299000}]);
   expect(await recentCodes.list()).toHaveLength(1);
+  // The inbox is kept whichever source names it.
+  await recentCodes.add([{owner: "account:42", source: "Email", label: "shop@example.com", inbox: "me@work.example", code: "123456", expires: now + 298000}]);
+  expect((await recentCodes.list())[0].inbox).toBe("me@work.example");
 });
 
 test("recent codes take letters and digits but not words", async () => {

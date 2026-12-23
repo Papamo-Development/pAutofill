@@ -62,6 +62,8 @@ fn now() -> i64 {
 fn setting(k: &str, d: &str) -> String {
     env::var(k).unwrap_or_else(|_| d.into())
 }
+/// The start of a connected inbox's origin in `aliases`, before its email address.
+const INBOX: &str = "inbox:";
 struct Service {
     db: Mutex<Connection>,
     domain: String,

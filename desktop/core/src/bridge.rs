@@ -116,6 +116,9 @@ pub struct EmailCode {
     /// Omitted when the email had no usable sender.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender: Option<String>,
+    /// The connected inbox it came to. Omitted when it came to the account's shared alias.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<String>,
 }
 
 impl fmt::Debug for EmailCode {
@@ -253,6 +256,7 @@ mod tests {
             code: "123456".into(),
             expires: 1_700_000_300_000,
             sender: Some("bank@example.com".into()),
+            inbox: Some("me@work.example".into()),
         });
         for event in [Event::Ready, email, Event::Authenticators, Event::Session] {
             let frame = event.to_sse();
@@ -263,7 +267,8 @@ mod tests {
             Event::to_sse(&Event::Email(EmailCode {
                 code: "1234".into(),
                 expires: 5,
-                sender: None
+                sender: None,
+                inbox: None,
             })),
             "event: email\ndata: {\"code\":\"1234\",\"expires\":5}\n\n"
         );

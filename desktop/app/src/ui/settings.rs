@@ -17,6 +17,7 @@ use gpui_kit::{
     },
     *,
 };
+use pautofill_core::email::Inbox;
 use std::{cmp::Reverse, collections::HashMap, fmt::Write as _, rc::Rc, time::Duration};
 
 const CHROME_STORE: &str =
@@ -843,6 +844,45 @@ impl Settings {
         let (_, at) = self.flash.as_ref().filter(|(flashed, _)| flashed == id)?;
         let left = 1.0 - (at.elapsed().as_secs_f32() / 0.45).min(1.0);
         (left > 0.0).then(|| look.surface.blend(look.accent.opacity(0.4 * left * left)))
+    }
+
+    /// A connected inbox and its connector address, copied with a click.
+    fn inbox_row(&self, inbox: &Inbox, look: Look, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = format!("inbox:{}", inbox.email);
+        let (copied, address) = (id.clone(), inbox.address.clone());
+        // One line: the long random part is cut short, the domain stays.
+        let detail = if inbox.verified {
+            let at = inbox.address.rfind('@').unwrap_or(inbox.address.len());
+            let (name, domain) = inbox.address.split_at(at);
+            div()
+                .flex()
+                .child(note(name.to_owned(), look).min_w_0().truncate())
+                .child(note(domain.to_owned(), look).flex_none())
+        } else {
+            note("Finish setup in the browser extension", look).truncate()
+        };
+        row(SharedString::from(id.clone()), look)
+            .when_some(self.flash_tint(&id, look), lit)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
+                this.flash_row(&copied, cx);
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().child(inbox.email.clone()))
+                    .child(detail),
+            )
+            .child(
+                svg()
+                    .path("icons/copy.svg")
+                    .size(px(15.))
+                    .text_color(look.muted),
+            )
     }
 
     fn outcome(&self, area: &'static str, look: Look) -> Option<Div> {
@@ -1881,10 +1921,15 @@ impl Settings {
             let email = match &state.email {
                 EmailState::NotConnected => "Not connected".to_owned(),
                 EmailState::Connecting => "Connecting".to_owned(),
+                EmailState::Listening { .. } if !state.inboxes.is_empty() => {
+                    "Each inbox forwards to its own address. Click one to copy it.".to_owned()
+                }
                 EmailState::Listening { address } => format!("Codes sent to {address}"),
             };
             let alias = match &state.email {
-                EmailState::Listening { address } => Some(address.clone()),
+                EmailState::Listening { address } if state.inboxes.is_empty() => {
+                    Some(address.clone())
+                }
                 _ => None,
             };
             page = page
@@ -1924,8 +1969,8 @@ impl Settings {
                                 .flex()
                                 .flex_col()
                                 .child(div().child("Email"))
-                                // The alias is long: two lines at most, cut short after that.
-                                .child(note(email, look).line_clamp(2).text_ellipsis()),
+                                // The alias is long: one line, cut short after that.
+                                .child(note(email, look).truncate()),
                         )
                         .when(alias.is_some(), |row| {
                             row.child(
@@ -1936,6 +1981,9 @@ impl Settings {
                             )
                         }),
                 );
+            for inbox in &state.inboxes {
+                page = page.child(self.inbox_row(inbox, look, cx));
+            }
         }
         let problems = [
             &state.errors.sign_in,

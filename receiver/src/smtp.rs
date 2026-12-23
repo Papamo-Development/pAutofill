@@ -95,7 +95,14 @@ impl Handler for Envelope {
             } else {
                 event
             };
-            self.app.live.lock().deliver(&addr, event);
+            let Ok(Some(route)) = super::delivery::Route::find(&self.app.db.lock(), &addr) else {
+                return response::INTERNAL_ERROR;
+            };
+            let mut event = event;
+            if let Some(inbox) = route.inbox {
+                event["inbox"] = json!(inbox);
+            }
+            self.app.live.lock().deliver(&route.channel, event);
         }
         response::OK
     }

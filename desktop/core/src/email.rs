@@ -124,6 +124,9 @@ pub struct Event {
     pub value: String,
     #[serde(default)]
     pub sender: Option<String>,
+    /// The connected inbox it came to, when it came through that inbox's own address.
+    #[serde(default)]
+    pub inbox: Option<String>,
     #[serde(default)]
     pub proof: Option<String>,
     /// Milliseconds since the Unix epoch.
@@ -210,6 +213,38 @@ pub async fn create_alias(
     Ok(alias.address)
 }
 
+/// A connected inbox and the connector address made for it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Inbox {
+    pub email: String,
+    pub address: String,
+    /// Whether a test code has come back through the address.
+    pub verified: bool,
+}
+
+/// `GET {base}/v1/inboxes`: the account's connected inboxes.
+pub async fn inboxes(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+) -> Result<Vec<Inbox>, EmailError> {
+    #[derive(Deserialize)]
+    struct List {
+        inboxes: Vec<Inbox>,
+    }
+    let response = client
+        .get(http::join(base, "/v1/inboxes"))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        return Err(EmailError::Status(response.status().as_u16()));
+    }
+    let list: List =
+        serde_json::from_slice(&response.bytes().await?).map_err(|_| EmailError::Malformed)?;
+    Ok(list.inboxes)
+}
+
 /// Opens `POST {base}/v1/listen` for the account alias and yields its events, opened with
 /// `keypair`. Keepalive newlines are skipped. The stream ends when the server closes it, which
 /// it does when the session expires; callers reconnect with a new key pair.
@@ -271,6 +306,7 @@ mod tests {
             kind,
             value: value.into(),
             sender: None,
+            inbox: None,
             proof: proof.map(Into::into),
             expires: 1_000_000,
         }

@@ -26,7 +26,7 @@ use std::{
 
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use pautofill_core::{
-    bridge as protocol, health,
+    bridge as protocol, email, health,
     session::{Account, HOSTED_SMS_SERVER, Pair},
     totp,
     vault::Row,
@@ -236,6 +236,8 @@ pub struct Snapshot {
     pub account: Option<AccountInfo>,
     pub sms: SmsState,
     pub email: EmailState,
+    /// Connected inboxes, each with its connector address.
+    pub inboxes: Vec<email::Inbox>,
     /// True while a sign-in waits for the browser.
     pub signing_in: bool,
     /// The last successful vault sync, in milliseconds since the Unix epoch.
@@ -590,6 +592,7 @@ impl Shared {
                 s.latest_email = None;
                 if before.subject() != s.login.subject() {
                     s.email_address = None;
+                    s.inboxes.clear();
                 }
                 s.errors.email = None;
                 s.errors.vault = None;
@@ -640,35 +643,33 @@ impl Shared {
     }
 
     /// Takes in an email code from the receiver: held for the picker and sent to browsers.
-    fn receive_email(&self, code: String, expires: i64, sender: Option<String>) {
+    fn receive_email(&self, event: &email::Event, expires: i64) {
+        let code = &event.value;
         let now = now_ms();
         let expires = expires.min(now + CODE_LIFETIME_MS);
         if expires <= now {
             return;
         }
+        let told = protocol::EmailCode {
+            code: code.clone(),
+            expires,
+            sender: event.sender.clone(),
+            inbox: event.inbox.clone(),
+        };
         let fresh = self.with(|s| {
             if s.email_codes
                 .iter()
-                .any(|c| c.code == code && c.expires == expires)
+                .any(|c| c.code == *code && c.expires == expires)
             {
                 return false;
             }
             let id = random::<8>().map_or_else(|_| now.to_string(), |b| hex(&b));
-            s.email_codes
-                .push(picker_email(id, &code, sender.as_deref(), now, expires));
-            s.latest_email = Some(protocol::EmailCode {
-                code: code.clone(),
-                expires,
-                sender: sender.clone(),
-            });
+            s.email_codes.push(picker_email(id, event, now, expires));
+            s.latest_email = Some(told.clone());
             true
         });
         if fresh {
-            self.tell_browsers(protocol::Event::Email(protocol::EmailCode {
-                code,
-                expires,
-                sender,
-            }));
+            self.tell_browsers(protocol::Event::Email(told));
             self.emit(&Event::Code {
                 source: CodeSource::Email,
             });
@@ -677,19 +678,16 @@ impl Shared {
     }
 }
 
-fn picker_email(
-    id: String,
-    code: &str,
-    sender: Option<&str>,
-    now: i64,
-    expires: i64,
-) -> state::HeldCode {
+fn picker_email(id: String, event: &email::Event, now: i64, expires: i64) -> state::HeldCode {
     state::HeldCode {
         id,
-        name: sender
+        name: event
+            .sender
+            .as_deref()
             .filter(|s| !s.is_empty())
             .map_or_else(|| "Email".to_owned(), |s| s.chars().take(200).collect()),
-        code: code.to_owned(),
+        inbox: event.inbox.clone(),
+        code: event.value.clone(),
         received: now,
         expires,
     }
@@ -852,6 +850,11 @@ impl Backend {
                     s.email.clone()
                 } else {
                     EmailState::NotConnected
+                },
+                inboxes: if login.account(now).is_some() {
+                    s.inboxes.clone()
+                } else {
+                    Vec::new()
                 },
                 signing_in: s.signing_in,
                 vault_synced_ms: s.vault_synced,
@@ -1468,7 +1471,15 @@ pub(crate) mod testing {
             self.with(f)
         }
         pub fn test_receive_email(&self, code: &str, expires: i64, sender: Option<&str>) {
-            self.receive_email(code.to_owned(), expires, sender.map(str::to_owned));
+            let event = email::Event {
+                kind: email::EventKind::Otp,
+                value: code.to_owned(),
+                sender: sender.map(str::to_owned),
+                inbox: sender.map(|_| "me@work.example".to_owned()),
+                proof: None,
+                expires,
+            };
+            self.receive_email(&event, expires);
         }
         pub fn test_change_login<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
             self.change_login(f)

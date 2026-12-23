@@ -191,7 +191,9 @@ header { padding:12px 14px 2px; border-bottom:0; background:transparent; color:v
 #recent-list li.group { min-height:0; padding:4px 3px 0; border:0; background:none; color:var(--muted); font-size:11px; }
 #recent-list small, #auth-list small { font-size:12px; color:var(--ink); }
 #recent-list strong, #auth-list strong { font:600 15px/1.35 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
-#recent-list time { font-size:10.5px; }
+#recent-list time, #recent-list .inbox { font-size:10.5px; }
+#recent-list .inbox { color:var(--muted); }
+#recent-list small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .source, .source.sms { width:28px; height:28px; border-radius:50%; background:var(--hover); color:var(--muted); }
 .source .icon { width:15px; height:15px; }
 #recent-list button, #auth-list button { border:0; border-radius:50%; }

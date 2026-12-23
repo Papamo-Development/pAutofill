@@ -1,37 +1,40 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Set up pAutofill</title><link rel="stylesheet" href="email.css"><link rel="stylesheet" href="actions.css"><link rel="icon" href="icon.png"></head><body>
 <header><a href="https://www.papamo.dev/autofill" target="_blank" rel="noreferrer"><img src="icon.png" width="26" height="26" alt=""> pAutofill</a><span>Account setup</span></header>
 <main><article><nav aria-label="Setup progress"><ol id="steps"><li>Sign in</li><li>SMS</li><li>Email</li><li>Send</li><li>Verify</li><li>Done</li></ol></nav>
-<section id="signin"><h1>Sign in to Papamo</h1><p id="signin-intro">Use the account you use for pSMS. Your email alias follows this account across browsers.</p>
+<section id="signin"><h1>Sign in to Papamo</h1><p id="signin-intro">Use the account you use for pSMS.</p>
 <form id="login-form"><label>Papamo username<input id="login-username" autocomplete="username" required maxlength="200"></label>
 <label>Password<input id="login-password" type="password" autocomplete="current-password" required></label>
 <label>Recovery words<input id="login-words" type="password" autocomplete="off" spellcheck="false" maxlength="200"></label>
-<p class="hint">The 12 words from your pVault recovery kit, for your text message codes. Leave them out if you have not connected a phone.</p>
+<p class="hint">From your pVault recovery kit. Leave empty if you have no phone connected.</p>
 <div class="setup-actions"><button class="primary" id="login">Sign in →</button></div></form></section>
-<section id="sms" hidden><h2>Set up SMS</h2><p>Connect your pSMS inbox. If it’s locked, open your recovery kit when prompted. For a new phone, use the phone setup in your inbox.</p><div class="setup-actions"><button class="primary" id="sms-connect">Connect inbox →</button> <a href="https://www.papamo.dev/sms/inbox" target="_blank" rel="noreferrer">Open inbox ↗</a></div></section>
-<section id="email" hidden><h2>Set up email</h2><p>Use this alias at signup or forward selected verification emails to it.</p>
-<div id="existing-inboxes" hidden><h3>Already verified on this device</h3><ul id="email-inboxes"></ul></div>
+<section id="sms" hidden><h2>Set up SMS</h2><p>Connect your pSMS inbox to fill codes from texts.</p><div class="setup-actions"><button class="primary" id="sms-connect">Connect inbox →</button> <a href="https://www.papamo.dev/sms/inbox" target="_blank" rel="noreferrer">Open inbox ↗</a></div></section>
+<section id="email" hidden><h2>Connect your email</h2><p id="email-intro">Each email gets its own address to forward codes to.</p>
+<ul id="email-inboxes" class="inboxes" aria-label="Connected inboxes" hidden></ul>
+<form id="inbox-form"><label>Email address<input type="email" id="inbox-email" autocomplete="email" required maxlength="254"></label>
+<div class="setup-actions"><button class="primary" id="inbox-add" disabled>Connect email →</button><button type="button" id="skip-inbox" hidden>Cancel</button></div></form>
+<div id="inbox-route" hidden><p>Forward codes from <strong id="route-email"></strong> to:</p>
 <div class="address"><output id="alias"></output><button id="copy" disabled>Copy</button></div>
-<details id="gmail"><summary>Forward codes from Gmail</summary><ol>
-<li><a href="https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fmail.google.com%2Fmail%2F%23settings%2Ffwdandpop" target="_blank" rel="noreferrer">Open Gmail settings ↗</a>. Add your alias and choose <strong>Proceed</strong>.</li>
-<li>Confirm on Google when the request arrives.</li>
-<li>Keep inbox forwarding off. Create a filter for the sender and forward matches to your alias.</li>
-</ol><p id="gmail-state" role="status"></p><button id="review" hidden>Review Gmail request</button></details>
-<details><summary>Forward from Outlook.com</summary>
-<p>This forwards all incoming mail to your alias.</p>
-<p><a href="https://outlook.live.com/mail/options/mail/forwarding?deeplink=mail%2F" target="_blank" rel="noreferrer">Open Outlook forwarding ↗</a>. Turn on <strong>Enable forwarding</strong>, paste your alias, select <strong>Keep a copy of forwarded messages</strong>, then save.</p></details>
-<div class="setup-actions"><button class="primary" id="finish" disabled>Verify autofill →</button><button id="skip-inbox" hidden>Skip adding an inbox</button></div></section>
+<details id="gmail"><summary>Forward from Gmail</summary><ol>
+<li><a href="https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fmail.google.com%2Fmail%2F%23settings%2Ffwdandpop" target="_blank" rel="noreferrer">Open Gmail settings ↗</a> and add this address.</li>
+<li><span id="gmail-state" role="status"></span> <button id="review" hidden>Review request</button></li>
+<li>Create a filter that forwards your codes here.</li>
+</ol></details>
+<details id="outlook"><summary>Forward from Outlook.com</summary>
+<p><a href="https://outlook.live.com/mail/options/mail/forwarding?deeplink=mail%2F" target="_blank" rel="noreferrer">Open Outlook forwarding ↗</a> and paste this address. Keep a copy of forwarded messages. It forwards all your mail.</p></details>
+<div class="setup-actions"><button class="primary" id="finish" disabled>Next →</button><button id="other-inbox">Add another email</button></div></div></section>
 <section id="send" hidden><h2>Send a test code</h2>
-<p>Your inbox must forward messages from <strong>autofill-test@papamo.dev</strong> to your alias.</p>
-<form id="test-form"><label>Inbox that forwards your codes<input type="email" id="test-email" autocomplete="email" required maxlength="254"></label>
-<div class="setup-actions"><button class="primary" id="test-send">Send test code</button><button type="button" id="test-back">Back</button></div></form></section>
-<section id="verify" hidden><h2>Verify autofill</h2><p>Test code sent to <strong id="sent-to"></strong>.</p>
+<p>To <strong id="test-email"></strong></p>
+<p class="hint">Make sure mail from autofill-test@papamo.dev is forwarded too.</p>
+<form id="test-form"><div class="setup-actions"><button class="primary" id="test-send">Send test code</button><button type="button" id="test-back">Back</button></div></form></section>
+<section id="verify" hidden><h2>Verify autofill</h2><p>Sent to <strong id="sent-to"></strong></p>
 <label for="test-code">Sample code</label>
 <div class="otp-field"><input id="test-code" autocomplete="one-time-code" inputmode="numeric" maxlength="6">
 <div class="otp-digits" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
 <button id="change-inbox">Back to send code</button></section>
-<section id="done" hidden><h2 class="done-title"><svg class="done-check" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#def0cf"/><path d="m8.5 16 5 5 10-11" fill="none" stroke="#275d44" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg>You’re set up</h2><p>Request a code on a sign-in page. For email codes, click the suggestion showing the website where you want to fill it.</p><p>Keep this tab open to receive email. SMS uses your connected pSMS inbox.</p><ul id="verified-inboxes" aria-label="Verified inboxes on this device"></ul><button id="manage">Add another inbox</button></section>
+<section id="done" hidden><h2 class="done-title"><svg class="done-check" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#def0cf"/><path d="m8.5 16 5 5 10-11" fill="none" stroke="#275d44" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg>You’re set up</h2><p>Keep this tab open to receive email codes.</p><ul id="verified-inboxes" class="inboxes" aria-label="Connected inboxes"></ul><button class="primary" id="manage">Add another email</button></section>
 <dialog id="gmail-dialog" aria-labelledby="dialog-title">
 <h2 id="dialog-title">Gmail confirmation received</h2>
+<p id="confirm-for" hidden>For <strong id="confirm-inbox"></strong></p>
 <p>Open Google and choose <strong>Confirm</strong>.</p>
 <a id="confirm" target="_blank" rel="noopener noreferrer" hidden>Confirm on Google ↗</a>
 <button id="later">Close</button>

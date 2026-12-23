@@ -113,6 +113,32 @@ d.setAuthTag(bytes.subarray(-16));process.stdout.write(Buffer.concat([d.update(b
         call("/v1/aliases", desk["token"], {"scope":"account"}, expected=401)
         call("/v1/account/session", day["token"], method="DELETE", expected=204)
         call("/v1/account/sessions", day["token"], method="GET", expected=401)
-        print("PASS: restart, isolated aliases, STARTTLS, SMTP, encrypted OTP, confirmation replay, account grants, vaults, desktop sessions and sign-out")
+        # Each connected inbox has its own address; both arrive on the account's stream, tagged.
+        grant = call("/v1/account/exchange", "local-test-key", {"subject":"inboxes"})["token"]
+        work = call("/v1/inboxes", grant, {"email":"Me@Work.example"})
+        home = call("/v1/inboxes", grant, {"email":"me@home.example"})
+        assert work["address"] != home["address"] and work["email"] == "me@work.example"
+        call("/v1/inboxes", token, {"email":"me@work.example"}, expected=403)
+        account = {"scope":"account","publicKey":base64.b64encode(public).decode()}
+        call("/v1/setup/confirmation", grant, account, expected=204)
+        stream = call("/v1/listen", grant, account)
+        with smtplib.SMTP("localhost", smtp_port, timeout=5) as smtp:
+            smtp.starttls(context=ctx)
+            for inbox, code in [(work, "111222"), (home, "333444")]:
+                smtp.sendmail("shop@example.org", inbox["address"], "From: shop@example.org\r\nSubject: Verify\r\n\r\nYour code is " + code)
+                event = decrypt(stream)
+                assert (event["value"], event["inbox"], event["sender"]) == (code, inbox["email"], "shop@example.org")
+            smtp.sendmail("forwarding-noreply@google.com", home["address"], "From: forwarding-noreply@google.com\r\nSubject: Confirm\r\n\r\n" + link)
+            assert decrypt(stream)["inbox"] == home["email"]
+            conn = http.client.HTTPConnection("127.0.0.1", api_port, timeout=5)
+            conn.request("POST", "/v1/setup/confirmation", json.dumps(account), {"authorization": "Bearer " + grant, "content-type": "application/json"})
+            kept = decrypt(conn.getresponse())
+            assert (kept["value"], kept["inbox"]) == (link, home["email"])
+            call("/v1/inboxes", grant, {"email":"me@home.example"}, "DELETE", 204)
+            smtp.ehlo(); smtp.mail("shop@example.org")
+            assert smtp.rcpt(home["address"])[0] == 550
+        stream.close()
+        assert call("/v1/inboxes", grant, method="GET")["inboxes"] == [work]
+        print("PASS: restart, isolated aliases, STARTTLS, SMTP, encrypted OTP, confirmation replay, tagged inboxes, account grants, vaults, desktop sessions and sign-out")
     finally:
         proc.terminate(); proc.wait()

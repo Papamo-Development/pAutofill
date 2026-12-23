@@ -182,7 +182,13 @@ fn demo(now: i64) -> Vec<Rc<Item>> {
         })
     };
     vec![
-        row(Section::Email, "Stripe", "", "771204", Some(1)),
+        row(
+            Section::Email,
+            "Stripe",
+            "ana@example.com",
+            "771204",
+            Some(1),
+        ),
         row(Section::Sms, "GCash", "", "481516", Some(2)),
         row(Section::Totp, "OpenVPN", "work", "123456", Some(5)),
         row(Section::Totp, "GitHub", "octocat", "654321", Some(60)),
@@ -245,7 +251,7 @@ impl Item {
         };
         match self.section {
             Section::Sms => format!("Text · {ago}"),
-            Section::Email => format!("Email · {ago}"),
+            Section::Email => format!("{} · {ago}", self.detail),
             Section::Totp if self.at_ms.is_some() && self.detail.is_empty() => {
                 format!("used {ago}")
             }

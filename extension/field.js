@@ -174,7 +174,7 @@
     if(option.authenticatorName) return {group:option.recent?"recent":"totp",at:option.recent,name:option.authenticatorName,
       detail:option.recent?"used "+ago(option.recent):"",
       value:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code};
-    if(option.offer) return {group:"recent",at:Infinity,name:"Email code",detail:location.hostname,value:"Fill"};
+    if(option.offer) return {group:"recent",at:Infinity,name:"Email code",detail:option.inbox ? "To "+option.inbox : location.hostname,value:"Fill"};
     return {group:"recent",at:option.expires-300000,name:option.sender,detail:"Text · "+(option.verified?"for this site · ":"")+ago(option.expires-300000),
       value:option.code.length===6?option.code.slice(0,3)+" "+option.code.slice(3):option.code};
   }

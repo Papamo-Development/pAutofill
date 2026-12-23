@@ -64,14 +64,16 @@ const bridge = (() => {
     const differs = (pair && !same(cleanPair(pair), rp)) || (account && !same(cleanAccount(account), ra));
     return {restore:take, push:differs ? {pair:pair && cleanPair(pair), account:account && cleanAccount(account)} : null, conflict:false};
   }
+  // The connected inbox an email came to, when it came through an inbox's own address.
+  const inboxOf = event => typeof event.inbox === "string" && event.inbox ? {inbox:event.inbox.slice(0, 254)} : {};
   // One email option for suggest(). The setup tab wins as before; a code already filled from
   // either source is not offered again.
   function chooseEmail(tab, app, used, now) {
     const spent = code => typeof code === "string" && used.some(row => row.code === code && row.expires > now);
     if (tab?.expires > now && !spent(tab.code))
-      return tab.offer ? {offer:tab.offer, expires:tab.expires} : tab;
+      return tab.offer ? {offer:tab.offer, expires:tab.expires, ...inboxOf(tab)} : tab;
     if (app?.expires > now && /^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(app.code) && !spent(app.code))
-      return {offer:"app:" + app.id, expires:app.expires};
+      return {offer:"app:" + app.id, expires:app.expires, ...inboxOf(app)};
     return null;
   }
   function remember(used, code, expires, now) {
@@ -82,7 +84,7 @@ const bridge = (() => {
     try { event = JSON.parse(data); } catch { return null; }
     if (!/^(?=[A-Za-z]*\d)[A-Za-z0-9]{4,8}$/.test(event?.code ?? "") || !Number.isFinite(event.expires) || event.expires <= now) return null;
     return {code:event.code, expires:Math.min(event.expires, now + 300000),
-      sender:typeof event.sender === "string" ? event.sender.slice(0, 200) : ""};
+      sender:typeof event.sender === "string" ? event.sender.slice(0, 200) : "", ...inboxOf(event)};
   }
   // Split complete server-sent events off the buffer.
   function readEvents(buffer) {
@@ -238,7 +240,7 @@ const bridge = (() => {
     await api.storage.session.set({bridgeEmail:{id:crypto.randomUUID(), ...event}});
     // Same owner, source and label as the setup tab, so recentCodes keeps one row per code.
     await recentCodes.add([{owner:signedIn ? "account:" + a.subject : "receiver:desktop-app", source:"Email",
-      label:event.sender, code:event.code, expires:event.expires}]).catch(() => {});
+      label:event.sender, inbox:event.inbox, code:event.code, expires:event.expires}]).catch(() => {});
     await refreshPages();
   }
   async function usedCodes() {

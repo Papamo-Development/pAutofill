@@ -23,13 +23,23 @@
 .otp-digits { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:clamp(4px,1vw,8px); pointer-events:none; }
 .otp-digits span { display:grid; place-items:center; height:clamp(42px,10vw,54px); border:1px solid #aab6a8; border-radius:7px; font:600 24px/1 ui-monospace,monospace; }
 .otp-field:focus-within span.active { outline:2px solid #337457; outline-offset:1px; }
-#sent-to { overflow-wrap:anywhere; }
 
 .done-title { display:flex; align-items:center; gap:10px; }
 .done-check { width:1em; height:1em; flex:none; }
-#email-inboxes, #verified-inboxes { list-style:none; padding:0; }
-#email-inboxes li, #verified-inboxes li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px solid #e2e7df; }
-#email-inboxes li span, #verified-inboxes li span { overflow-wrap:anywhere; }
+.inboxes { list-style:none; margin:16px 0; padding:0; }
+#gmail ol { margin:8px 0 0; padding-left:20px; }
+#gmail li + li { margin-top:6px; }
+.inboxes li { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #e2e7df; }
+.inboxes div { flex:1; min-width:0; }
+.inboxes strong, .inboxes small { display:block; overflow-wrap:anywhere; }
+.inboxes strong { font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.inboxes small { font-size:12px; color:#55645c; }
+.inboxes button { flex:none; }
+.address output { min-width:0; }
+.address .one-line, .inboxes .one-line { display:flex; white-space:nowrap; }
+.one-line span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.one-line span:last-child { flex:none; }
+#route-email, #test-email, #confirm-inbox, #sent-to { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
 .remove-inbox { flex:none; display:grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid #ba4d50; border-radius:50%; color:#a22830; background:#fff; font-size:18px; line-height:1; }
 .remove-inbox:hover { background:#fff0ef; }
 #retry { margin-top:12px; }

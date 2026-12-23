@@ -2,7 +2,7 @@ pAutofill brings SMS, email, and authenticator codes to the sign-in page. Focus 
 
 SMS codes come from your encrypted pVault inbox. Connect your hosted Papamo inbox using your pVault recovery kit, or connect your own pVault server with a browser autofill token and archive recovery key. Messages are decrypted in your browser. If a message names a website, pAutofill only offers its code on that site. SMS requires a pVault archive connected to your phone.
 
-For email codes, forward verification emails from your inboxes to your pAutofill alias. Keep the setup tab open to receive new codes. You can copy your alias anytime from Settings.
+For email codes, connect each email address you use. Each one gets its own connector address to forward verification emails to, so every code shows the inbox it came to. Keep the setup tab open to receive new codes.
 
 For authenticator codes, paste a setup key or otpauth link, or import a QR image or Google Authenticator transfer. Link an account to the sites where you use it, or open the Authenticator tab to copy its current code. The account you used last on a site is listed first.
 

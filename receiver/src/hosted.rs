@@ -8,6 +8,8 @@ use std::{collections::HashMap, sync::LazyLock, time::Duration};
 use subtle::ConstantTimeEq;
 
 const SENDER: &str = "autofill-test@papamo.dev";
+/// How many inboxes one account may connect.
+const MAX_INBOXES: i64 = 20;
 const DAY: i64 = 86_400_000;
 /// A browser extension's account session lasts a day and is renewed through the Papamo site.
 const SESSION: i64 = DAY;
@@ -18,6 +20,8 @@ const DESKTOP_SESSION: i64 = 365 * DAY;
 /// year; signing in again renews it.
 const DESKTOP_PLUS: i64 = 30 * DAY;
 struct Challenge {
+    /// The account's own address, which names whose challenge it is.
+    account: String,
     recipient: String,
     digest: String,
     proof: String,
@@ -77,6 +81,11 @@ pub fn routes() -> Router<App> {
         .route("/v1/account/session", delete(sign_out))
         .route("/v1/account/sessions", get(sessions))
         .route("/v1/account/sessions/{id}", delete(revoke))
+        .route(
+            "/v1/inboxes",
+            get(inboxes).post(add_inbox).delete(remove_inbox),
+        )
+        .route("/v1/setup/confirmation", post(delivery::confirmation))
         .route("/v1/setup/test", post(start))
         .route("/v1/setup/verify", post(verify))
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -236,45 +245,139 @@ async fn revoke(State(app): State<App>, h: HeaderMap, Path(id): Path<String>) ->
     }
 }
 fn account_alias(app: &Service, h: &HeaderMap) -> Result<String, Error> {
+    app.address(account(app, h)?, "account", false)
+}
+/// An email address as the receiver stores and compares it. The receiver's own addresses are not
+/// inboxes, so mail cannot be sent round in circles.
+fn email(app: &Service, body: &Value) -> Result<String, Error> {
+    static EMAIL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^[a-z0-9._%+~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$").unwrap());
+    let email = body["email"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| s.len() <= 254 && EMAIL.is_match(s))
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .to_ascii_lowercase();
+    if email.split_once('@').map(|v| v.1) == Some(app.domain.as_str()) {
+        return Err(StatusCode::BAD_REQUEST.into());
+    }
+    Ok(email)
+}
+/// An account's id, for the routes that self-hosted owner tokens cannot use.
+fn account(app: &Service, h: &HeaderMap) -> Result<i64, Error> {
     let owner = app.owner(h)?;
     if owner.expires.is_none() {
         return Err(StatusCode::FORBIDDEN.into());
     }
-    app.address(owner.id, "account", false)
+    Ok(owner.id)
 }
+/// The account's connected inboxes, each with the connector address made for it.
+async fn inboxes(State(app): State<App>, h: HeaderMap) -> ApiResult {
+    let owner = account(&app, &h)?;
+    let db = app.db.lock();
+    let mut query = db.prepare(
+        "SELECT a.origin,a.address,v.address IS NOT NULL
+         FROM aliases a LEFT JOIN verified_inboxes v ON v.address=a.address
+         WHERE a.owner=? AND substr(a.origin,1,6)=? ORDER BY a.origin",
+    )?;
+    let list = query
+        .query_map(params![owner, INBOX], |r| {
+            let origin: String = r.get(0)?;
+            Ok(json!({
+                "email": &origin[INBOX.len()..],
+                "address": r.get::<_, String>(1)?,
+                "verified": r.get::<_, bool>(2)?,
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(json_response(json!({ "inboxes": list })))
+}
+/// Connects an inbox: makes its connector address, or returns the one it already has.
+async fn add_inbox(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
+    let owner = account(&app, &h)?;
+    let email = email(&app, &body)?;
+    let origin = format!("{INBOX}{email}");
+    // Every address of the account delivers to this one's stream.
+    let stream = app.address(owner, "account", true)?;
+    let mut db = app.db.lock();
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let (count, existing): (i64, bool) = tx.query_row(
+        "SELECT count(*),coalesce(max(origin=?2),0) FROM aliases
+         WHERE owner=?1 AND substr(origin,1,6)=?3",
+        params![owner, origin, INBOX],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if !existing {
+        if count >= MAX_INBOXES {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY.into());
+        }
+        tx.execute(
+            "INSERT INTO aliases(owner,origin,address) VALUES(?,?,?)",
+            params![owner, origin, format!("{}@{}", random_hex(18), app.domain)],
+        )?;
+    }
+    let (address, verified): (String, bool) = tx.query_row(
+        "SELECT address,EXISTS(SELECT 1 FROM verified_inboxes v WHERE v.address=a.address)
+         FROM aliases a WHERE owner=? AND origin=?",
+        params![owner, origin],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    tx.commit()?;
+    drop(db);
+    // Gmail's confirmation can come before the page that asked is listening for it.
+    app.live.lock().confirmation(stream);
+    Ok(json_response(
+        json!({"email":email,"address":address,"verified":verified}),
+    ))
+}
+/// Disconnects an inbox. Its connector address stops accepting mail and is never reused.
+async fn remove_inbox(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
+    let owner = account(&app, &h)?;
+    let origin = format!("{INBOX}{}", email(&app, &body)?);
+    match app.db.lock().execute(
+        "DELETE FROM aliases WHERE owner=? AND origin=?",
+        params![owner, origin],
+    )? {
+        0 => Err(StatusCode::NOT_FOUND.into()),
+        _ => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+/// Sends a test code to an inbox. With `"inbox": true` it must come back through that inbox's own
+/// connector address; clients from before connected inboxes leave it out and use the account's.
 async fn start(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
-    let alias = account_alias(&app, &h)?;
+    let account = account_alias(&app, &h)?;
     if app.hosted.resend.is_empty() {
         return Err(StatusCode::SERVICE_UNAVAILABLE.into());
     }
-    static EMAIL: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)^[a-z0-9._%+~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$").unwrap());
-    let recipient = body["email"]
-        .as_str()
-        .filter(|s| s.len() <= 254 && EMAIL.is_match(s))
-        .ok_or(StatusCode::BAD_REQUEST)?
-        .to_ascii_lowercase();
-    if alias.split_once('@').map(|v| v.1) == recipient.split_once('@').map(|v| v.1) {
-        return Err(StatusCode::BAD_REQUEST.into());
-    }
+    let recipient = email(&app, &body)?;
+    let alias = if body["inbox"] == true {
+        app.address(
+            self::account(&app, &h)?,
+            &format!("{INBOX}{recipient}"),
+            false,
+        )?
+    } else {
+        account.clone()
+    };
     let target = digest(&recipient);
     let code = format!("{:06}", OsRng.gen_range(0..1_000_000));
     let proof = random_hex(24);
     app.hosted.prune();
     {
         let mut v = app.hosted.verify.lock();
-        if v.cooldown.contains_key(&alias)
+        if v.cooldown.contains_key(&account)
             || v.cooldown.contains_key(&target)
             || v.sends.len() >= 100
         {
             return Err(StatusCode::TOO_MANY_REQUESTS.into());
         }
-        v.cooldown.insert(alias.clone(), now() + 60_000);
+        v.cooldown.insert(account.clone(), now() + 60_000);
         v.cooldown.insert(target, now() + 60_000);
         v.sends.push(now());
         v.pending.insert(
             alias.clone(),
             Challenge {
+                account,
                 recipient: recipient.clone(),
                 digest: digest(&format!("{alias}{code}")),
                 proof: proof.clone(),
@@ -301,17 +404,31 @@ async fn start(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) ->
     Err(StatusCode::SERVICE_UNAVAILABLE.into())
 }
 async fn verify(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
-    let alias = account_alias(&app, &h)?;
-    let mut v = app.hosted.verify.lock();
+    let account = account_alias(&app, &h)?;
     let proof = body["proof"].as_str().unwrap_or("");
-    if !v.pending.get(&alias).is_some_and(|p| {
-        p.expires > now() && bool::from(p.proof.as_bytes().ct_eq(proof.as_bytes()))
-    }) {
-        return Err(StatusCode::CONFLICT.into());
-    }
-    let c = v.pending.remove(&alias).unwrap();
-    v.cooldown.remove(&alias);
-    app.live.lock().finish(&alias);
+    let (alias, c) = {
+        let mut v = app.hosted.verify.lock();
+        let alias = v
+            .pending
+            .iter()
+            .find(|(_, p)| {
+                p.account == account
+                    && p.expires > now()
+                    && bool::from(p.proof.as_bytes().ct_eq(proof.as_bytes()))
+            })
+            .map(|(alias, _)| alias.clone())
+            .ok_or(StatusCode::CONFLICT)?;
+        let c = v.pending.remove(&alias).ok_or(StatusCode::CONFLICT)?;
+        v.cooldown.remove(&account);
+        (alias, c)
+    };
+    // The inbox may have been removed since the code was sent.
+    app.db.lock().execute(
+        "INSERT OR IGNORE INTO verified_inboxes(address)
+         SELECT address FROM aliases WHERE address=? AND substr(origin,1,6)=?",
+        params![alias, INBOX],
+    )?;
+    app.live.lock().finish(&account);
     Ok(json_response(json!({"email":c.recipient})))
 }
 
@@ -560,6 +677,140 @@ mod tests {
             StatusCode::FORBIDDEN
         );
     }
+    #[tokio::test]
+    async fn each_inbox_gets_its_own_address_and_tags_its_mail() {
+        let app = service();
+        let alice = grant(&app, json!({"subject":"alice"})).await;
+        let bob = grant(&app, json!({"subject":"bob"})).await;
+        let (alice, bob) = (
+            alice["token"].as_str().unwrap(),
+            bob["token"].as_str().unwrap(),
+        );
+        let add = async |token: &str, email: &str| {
+            let r = add_inbox(
+                State(app.clone()),
+                auth(token),
+                Json(json!({ "email": email })),
+            )
+            .await;
+            match r {
+                Ok(r) => body(r).await,
+                Err(e) => (e.0, Value::Null),
+            }
+        };
+        let work = add(alice, "Alice@Work.example").await.1;
+        let home = add(alice, "alice@home.example").await.1;
+        let bobs = add(bob, "alice@work.example").await.1;
+        assert_eq!(work["email"], "alice@work.example");
+        assert_eq!(work["verified"], false);
+        assert_ne!(work["address"], home["address"]);
+        assert_ne!(work["address"], bobs["address"]);
+        // Asking again returns the same address.
+        assert_eq!(add(alice, "alice@work.example").await.1, work);
+        for bad in ["", "alice", "x@codes.example"] {
+            assert_eq!(add(alice, bad).await.0, StatusCode::BAD_REQUEST);
+        }
+        let list = async |token: &str| {
+            body(inboxes(State(app.clone()), auth(token)).await.ok().unwrap())
+                .await
+                .1["inboxes"]
+                .clone()
+        };
+        assert_eq!(list(alice).await, json!([home, work]));
+        assert_eq!(list(bob).await, json!([bobs]));
+        // Mail for either address reaches the account's one stream, named after its inbox.
+        let stream = account_alias(&app, &auth(alice)).ok().unwrap();
+        let find = |address: &str| delivery::Route::find(&app.db.lock(), address).unwrap();
+        for inbox in [&work, &home] {
+            let route = find(inbox["address"].as_str().unwrap()).unwrap();
+            assert_eq!(route.channel, stream);
+            assert_eq!(route.inbox.as_deref(), inbox["email"].as_str());
+        }
+        let own = find(&stream).unwrap();
+        assert_eq!((own.channel, own.inbox), (stream, None));
+        // Another account cannot remove it, and once removed its address takes no more mail.
+        let remove = async |token: &str, email: &str| {
+            remove_inbox(
+                State(app.clone()),
+                auth(token),
+                Json(json!({ "email": email })),
+            )
+            .await
+            .map_or_else(|e| e.0, |r| r.status())
+        };
+        assert_eq!(
+            remove(bob, "alice@home.example").await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            remove(alice, "alice@home.example").await,
+            StatusCode::NO_CONTENT
+        );
+        assert!(find(home["address"].as_str().unwrap()).is_none());
+        for i in 1..MAX_INBOXES {
+            assert_eq!(
+                add(alice, &format!("a{i}@work.example")).await.0,
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            add(alice, "more@work.example").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        // A self-hosted owner token has no inboxes.
+        let owner = app.issue(false).ok().unwrap();
+        assert_eq!(add(&owner, "a@b.example").await.0, StatusCode::FORBIDDEN);
+    }
+    #[tokio::test]
+    async fn verifying_an_inbox_needs_the_proof_from_its_own_account() {
+        let app = service();
+        let alice = grant(&app, json!({"subject":"alice"})).await;
+        let bob = grant(&app, json!({"subject":"bob"})).await;
+        let (alice, bob) = (
+            auth(alice["token"].as_str().unwrap()),
+            auth(bob["token"].as_str().unwrap()),
+        );
+        let request = json!({"email":"alice@work.example"});
+        let inbox = body(
+            add_inbox(State(app.clone()), alice.clone(), Json(request.clone()))
+                .await
+                .ok()
+                .unwrap(),
+        )
+        .await
+        .1;
+        add_inbox(State(app.clone()), bob.clone(), Json(request))
+            .await
+            .ok()
+            .unwrap();
+        app.hosted.verify.lock().pending.insert(
+            inbox["address"].as_str().unwrap().into(),
+            Challenge {
+                account: account_alias(&app, &alice).ok().unwrap(),
+                recipient: "alice@work.example".into(),
+                digest: String::new(),
+                proof: "receipt".into(),
+                expires: now() + 300_000,
+            },
+        );
+        let try_verify = async |h: &HeaderMap, proof: &str| {
+            verify(State(app.clone()), h.clone(), Json(json!({"proof":proof})))
+                .await
+                .map_or_else(|e| e.0, |r| r.status())
+        };
+        assert_eq!(try_verify(&bob, "receipt").await, StatusCode::CONFLICT);
+        assert_eq!(try_verify(&alice, "other").await, StatusCode::CONFLICT);
+        assert_eq!(try_verify(&alice, "receipt").await, StatusCode::OK);
+        assert_eq!(try_verify(&alice, "receipt").await, StatusCode::CONFLICT);
+        let list = async |h: &HeaderMap| {
+            body(inboxes(State(app.clone()), h.clone()).await.ok().unwrap())
+                .await
+                .1["inboxes"][0]["verified"]
+                .clone()
+        };
+        assert_eq!(list(&alice).await, true);
+        assert_eq!(list(&bob).await, false);
+    }
     #[test]
     fn migration_adds_the_plus_expiry_once() {
         let db = Connection::open_in_memory().unwrap();
@@ -589,6 +840,7 @@ mod tests {
         hosted.verify.lock().pending.insert(
             alias.into(),
             Challenge {
+                account: alias.into(),
                 recipient: "alice@example.org".into(),
                 digest: digest(&format!("{alias}032105")),
                 proof: "receipt".into(),

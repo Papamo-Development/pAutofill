@@ -14,7 +14,7 @@ pub struct PickerRow {
     pub id: String,
     /// The issuer or sender.
     pub name: String,
-    /// The account label, or where the code came from.
+    /// The account label, or where the code came from: for an email, the inbox when known.
     pub detail: String,
     pub code: String,
     /// When the code stops being valid, in milliseconds since the Unix epoch.
@@ -80,7 +80,7 @@ fn held_rows(codes: &[HeldCode], detail: &str, now_ms: i64) -> Vec<PickerRow> {
         .map(|c| PickerRow {
             id: c.id.clone(),
             name: c.name.clone(),
-            detail: detail.to_owned(),
+            detail: c.inbox.clone().unwrap_or_else(|| detail.to_owned()),
             code: c.code.clone(),
             expires_ms: c.expires,
             period: None,
@@ -133,6 +133,7 @@ mod tests {
         HeldCode {
             id: id.into(),
             name: "Bank".into(),
+            inbox: (id == "tagged").then(|| "me@work.example".into()),
             code: "123456".into(),
             received,
             expires,
@@ -164,13 +165,16 @@ mod tests {
             held("new", 2, 10_000),
             held("gone", 3, 5),
         ];
-        state.email_codes = vec![held("mail", 1, 10_000)];
+        state.email_codes = vec![held("mail", 2, 10_000), held("tagged", 1, 10_000)];
 
         let data = build(&state, "app", 1_000);
         let recent_ids = ids(&data.recent);
         assert_eq!(recent_ids, [id(1).as_str(), id(4).as_str()]);
         assert_eq!(ids(&data.sms), ["new", "old"]);
-        assert_eq!(ids(&data.email), ["mail"]);
+        assert_eq!(ids(&data.email), ["mail", "tagged"]);
+        // An email says which connected inbox it came to, when it came through its address.
+        assert_eq!(data.email[0].detail, "Email");
+        assert_eq!(data.email[1].detail, "me@work.example");
         // Not used here: last use anywhere (3), then by name (Alpha).
         assert_eq!(ids(&data.totp), [id(3).as_str(), id(2).as_str()]);
         let alpha = &data.totp[1];

@@ -8,6 +8,10 @@ PRAGMA foreign_keys=ON;
       owner INTEGER NOT NULL REFERENCES owners(id), origin TEXT NOT NULL,
       address TEXT NOT NULL UNIQUE, PRIMARY KEY(owner, origin)
     );
+-- An account's connected inbox is an alias whose origin is 'inbox:' and the email address.
+CREATE TABLE IF NOT EXISTS verified_inboxes (
+    address TEXT PRIMARY KEY REFERENCES aliases(address) ON DELETE CASCADE
+  );
 CREATE TABLE IF NOT EXISTS plus_sessions (
     token_hash TEXT PRIMARY KEY REFERENCES account_sessions(token_hash) ON DELETE CASCADE
   );

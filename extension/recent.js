@@ -39,7 +39,8 @@ const recentCodes = (() => {
         const same = rows.find(other => other.owner === row.owner && other.source === row.source && other.code === row.code &&
           (other.label === row.label || (row.source === "Email" && Math.abs(other.expires - row.expires) < 60_000)));
         if (!same) rows.push(row);
-        else if (row.receivedAt > same.receivedAt) Object.assign(same,row);
+        else if (row.receivedAt > same.receivedAt) Object.assign(same,row,{inbox:row.inbox ?? same.inbox});
+        else same.inbox ??= row.inbox;
       }
       return rows;
     })

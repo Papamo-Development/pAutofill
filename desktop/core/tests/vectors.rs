@@ -227,6 +227,7 @@ fn email_envelopes_open() {
         let want = &case["event"];
         assert_eq!(want["value"], got.value.as_str());
         assert_eq!(want["sender"].as_str(), got.sender.as_deref());
+        assert_eq!(want["inbox"].as_str(), got.inbox.as_deref());
         assert_eq!(want["proof"].as_str(), got.proof.as_deref());
         assert_eq!(want["expires"].as_i64(), Some(got.expires));
         assert!(got.is_well_formed());

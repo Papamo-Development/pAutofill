@@ -906,6 +906,7 @@ mod tests {
             Some(protocol::Event::Email(email)) => {
                 assert_eq!(email.code, "482913");
                 assert_eq!(email.sender.as_deref(), Some("bank@example.com"));
+                assert_eq!(email.inbox.as_deref(), Some("me@work.example"));
             }
             other => panic!("expected the email replay, got {other:?}"),
         }

@@ -8,6 +8,7 @@ use std::{
 
 use pautofill_core::{
     bridge::EmailCode,
+    email::Inbox,
     session::{Account, Pair},
     totp,
     usage::Usage,
@@ -178,6 +179,8 @@ pub struct HeldCode {
     pub id: String,
     /// The sender as shown, or a generic name.
     pub name: String,
+    /// The connected inbox an email code came to.
+    pub inbox: Option<String>,
     pub code: String,
     /// Milliseconds since the Unix epoch.
     pub received: i64,
@@ -220,6 +223,8 @@ pub struct State {
     pub phone_health: Option<pautofill_core::health::Warning>,
     pub email: EmailState,
     pub email_address: Option<(String, String)>,
+    /// The account's connected inboxes, as last read from the receiver.
+    pub inboxes: Vec<Inbox>,
     pub vault_synced: Option<i64>,
     pub signing_in: bool,
     pub bridge_port: Option<u16>,

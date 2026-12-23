@@ -271,7 +271,7 @@ async function renderRecent() {
   const list=el("recent-list");
   list.replaceChildren();
   const query=el("search-codes").value.trim().toLowerCase();
-  const matches=rows.filter(row=>[row.label,row.source,row.code].join(" ").toLowerCase().includes(query));
+  const matches=rows.filter(row=>[row.label,row.inbox,row.source,row.code].join(" ").toLowerCase().includes(query));
   el("recent-empty").hidden=matches.length>0;
   el("recent-empty").textContent=query?"No matching codes.":"New codes will appear here.";
   // The same groups, in the same order, as the suggestion on a page and the desktop picker.
@@ -291,7 +291,7 @@ async function renderRecent() {
     }
     const li=document.createElement("li"), info=document.createElement("div");
     const label=document.createElement("small"), value=document.createElement("strong"), copy=document.createElement("button");
-    label.textContent=row.label || row.source;
+    label.textContent=label.title=row.label || row.source;
     value.textContent=row.code;
     copy.append(popupIcon("copy"));copy.title="Copy code";
     copy.setAttribute("aria-label","Copy "+row.source+" code "+row.code);
@@ -310,6 +310,12 @@ async function renderRecent() {
       catch { el("copy-status").textContent="Select the code to copy it manually."; }
     };
     info.append(label,value);
+    if(row.inbox){
+      // Which connected inbox the email came to.
+      const inbox=document.createElement("small");
+      inbox.className="inbox"; inbox.textContent=inbox.title="To "+row.inbox;
+      info.append(inbox);
+    }
     if(!row.entry){
       const time=document.createElement("time"), received=new Date(row.receivedAt);
       time.dateTime=received.toISOString();
@@ -402,8 +408,8 @@ el("copy-alias").onclick=async()=>{
       localStorage.setItem(key,address);
     }
     await navigator.clipboard.writeText(address);
-    status("Email alias copied.");
-  } catch {status("Could not copy your email alias. Try again.");}
+    status("Alias copied. To forward an inbox, use its own address in Manage inboxes.");
+  } catch {status("Could not copy your alias. Try again.");}
 };
 loadingButton("copy-alias");
 // Logging out forgets the account or server in this browser, so it asks first.
