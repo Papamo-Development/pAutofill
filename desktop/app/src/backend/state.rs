@@ -216,6 +216,8 @@ pub struct State {
     /// The latest email code, replayed to browsers that connect to the event stream.
     pub latest_email: Option<EmailCode>,
     pub sms_live: bool,
+    /// What the last phone health report warned of, for the connected inbox.
+    pub phone_health: Option<pautofill_core::health::Warning>,
     pub email: EmailState,
     pub email_address: Option<(String, String)>,
     pub vault_synced: Option<i64>,

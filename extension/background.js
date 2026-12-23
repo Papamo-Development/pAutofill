@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("match.js","totp.js","vault.js","recent.js","usage.js","bridge.js","lock.js");
+if (typeof importScripts === "function") importScripts("match.js","totp.js","vault.js","recent.js","usage.js","bridge.js","lock.js","health.js");
 const api = globalThis.browser ?? chrome;
 // 0.3 and earlier added a script per site you enabled; every site now gets one from the
 // manifest, so drop the old ones.
@@ -285,7 +285,24 @@ api.runtime.onStartup.addListener(scheduleVaultSync);
 const syncBridge=()=>bridge.syncAuthenticators().catch(()=>{});
 api.alarms.onAlarm.addListener(alarm=>{
   if(alarm.name===syncAlarm)void authVault.synchronize().catch(()=>{}).finally(syncBridge);
+  if(alarm.name===syncAlarm)void phoneHealth.refresh().catch(()=>{});
 });
+// Phone health (health.js): when the phone has stopped sending texts to pSMS, the toolbar
+// button carries a "!" and the popup says why. Read at start, when an inbox connects and on
+// the sync alarm, at most once in ten minutes.
+async function showHealthBadge(){
+  const found=await phoneHealth.current();
+  await api.action.setBadgeText({text:found?"!":""});
+  if(found){
+    await api.action.setBadgeBackgroundColor({color:"#e2a100"});
+    await api.action.setTitle({title:"pAutofill: "+found.title});
+  }else await api.action.setTitle({title:"pAutofill"});
+}
+api.storage.onChanged.addListener((changes,area)=>{
+  if(area==="session" && changes.pair)void phoneHealth.refresh().catch(()=>{});
+  if((area==="session" && (changes.phoneHealth || changes.pair || changes.locked)) || (area==="local" && changes.healthDismissed))void showHealthBadge().catch(()=>{});
+});
+void phoneHealth.refresh().then(showHealthBadge).catch(()=>{});
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(msg?.type!=="vault:sync" || sender.id!==api.runtime.id || sender.url!==api.runtime.getURL("popup.html"))return false;
   const done=authVault.synchronize();

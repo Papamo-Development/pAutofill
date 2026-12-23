@@ -23,6 +23,10 @@ Each is something one side does and the other does not, with the reason.
   - The app keeps its login in the keychain. The extension keeps it in `storage.local` encrypted under a key from the password (PBKDF2-SHA-256, 600,000 rounds), so a browser restart needs only the password. If the password changed on papamo.dev before the extension was unlocked with it, it needs the recovery words once more.
   - The app counts the picker and clicks or keys in Settings as use, the extension its popup and codes filled on pages.
   - Windows treats a User Account Control prompt like a locked screen, which locks the app.
+- **Phone health.** Both ask the connected pSMS for `/otp/health` (when an inbox connects, then every ten minutes) and warn by the pSMS inbox's own rules when the phone has stopped sending texts: a text the Mac saw that the phone never sent, a daily check-in over 26 hours old, or 36 quiet hours from a phone that sends 14 texts a week (`extension/health.js`, `desktop/core/src/health.rs`, checked against each other in the vectors). A closed warning stays away for a day unless a different one takes its place, and nothing shows while locked. Differences:
+  - The extension shows it over the Codes tab of its popup and puts a "!" on its toolbar button. The app shows it over every tab of Settings and as one line in the picker, which opens the guide.
+  - The page suggestion under a field does not carry it. To do: say so there when a code field is focused and no code has come.
+  - A phone without the pSMS Check-in automation and without pSMS for Mac is only caught by the quiet rule. To do: offer the check-in shortcut where the warning would be.
 - **Accounts that signed up with Google or Discord** have no Papamo password, so they cannot sign in to either until they set one. Setting a password on an existing account belongs to the identity service (`16competitive.papamo.dev`), which is not in these repositories. To do: a page on papamo.dev for it, then a link to it beside both sign-in forms.
 - **Linux.** Only the macOS and Windows platform modules exist. Typing, field lookup, backdrops and a tray for Linux are to do.
 
@@ -43,6 +47,8 @@ Each is something one side does and the other does not, with the reason.
 - Settings may show a status change only when its window is next drawn: GPUI does not draw a window that is fully covered.
 
 ## Not deployed
+
+The phone health warning needs `/otp/health`, which is written in the pvault repository (hosted and self-hosted) but not deployed. Until it is, the server answers 404 and both show nothing.
 
 The desktop app's own sign-in needs server changes that are written but not deployed: pVault hosted (apply `schema.sql`), then the receiver, then the Papamo site, in that order. Signing in with a password in the app and the extension needs `app/api/pautofill/[action]/route.ts` in the Papamo site deployed.
 

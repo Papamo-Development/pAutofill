@@ -3561,5 +3561,277 @@
     }
    }
   ]
+ },
+ "health": {
+  "now": 1700000000,
+  "cases": [
+   {
+    "report": {},
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [],
+     "recent_messages_7d": 0,
+     "missed_at": null
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699999940,
+       "checked_in_at": 1699996400
+      }
+     ],
+     "recent_messages_7d": 30,
+     "missed_at": null
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699982000,
+       "checked_in_at": 1699996400
+      }
+     ],
+     "recent_messages_7d": 30,
+     "missed_at": 1699996400
+    },
+    "warning": {
+     "kind": "missed",
+     "title": "Your iPhone stopped sending texts",
+     "detail": "A text reached your Mac but not pSMS, so its code can't be filled."
+    }
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": null,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 0,
+     "missed_at": 1699996400
+    },
+    "warning": {
+     "kind": "missed",
+     "title": "Your iPhone stopped sending texts",
+     "detail": "A text reached your Mac but not pSMS, so its code can't be filled."
+    }
+   },
+   {
+    "report": {
+     "phones": [],
+     "missed_at": 1699996400
+    },
+    "warning": {
+     "kind": "missed",
+     "title": "Your iPhone stopped sending texts",
+     "detail": "A text reached your Mac but not pSMS, so its code can't be filled."
+    }
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699999940,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 3,
+     "missed_at": 1699996400
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699996400,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 3,
+     "missed_at": 1699996400
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699999940,
+       "checked_in_at": 1699906400
+      }
+     ],
+     "recent_messages_7d": 30,
+     "missed_at": null
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699999940,
+       "checked_in_at": 1699906399
+      }
+     ],
+     "recent_messages_7d": 30,
+     "missed_at": null
+    },
+    "warning": {
+     "kind": "checkin",
+     "title": "Your iPhone hasn't checked in for 26 hours",
+     "detail": "iOS may have turned its automations off, so text message codes won't arrive."
+    }
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": null,
+       "checked_in_at": 1699638200
+      },
+      {
+       "id": "b",
+       "last_message_at": null,
+       "checked_in_at": 1699823600
+      },
+      {
+       "id": "c",
+       "last_message_at": null,
+       "checked_in_at": 1699996400
+      }
+     ],
+     "recent_messages_7d": 0,
+     "missed_at": null
+    },
+    "warning": {
+     "kind": "checkin",
+     "title": "Your iPhone hasn't checked in for 49 hours",
+     "detail": "iOS may have turned its automations off, so text message codes won't arrive."
+    }
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": null,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 0,
+     "missed_at": null
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699870399,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 14,
+     "missed_at": null
+    },
+    "warning": {
+     "kind": "quiet",
+     "title": "No texts from your iPhone in 36 hours",
+     "detail": "That's unusual for you. If you've had texts since, check the automation."
+    }
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699870400,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 14,
+     "missed_at": null
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699712000,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 13,
+     "missed_at": null
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": 1699712000,
+       "checked_in_at": null
+      },
+      {
+       "id": "b",
+       "last_message_at": 1699818200,
+       "checked_in_at": null
+      }
+     ],
+     "recent_messages_7d": 40
+    },
+    "warning": {
+     "kind": "quiet",
+     "title": "No texts from your iPhone in 50 hours",
+     "detail": "That's unusual for you. If you've had texts since, check the automation."
+    }
+   },
+   {
+    "report": {
+     "phones": [
+      {
+       "id": "a",
+       "last_message_at": "1",
+       "checked_in_at": "1"
+      },
+      null,
+      5
+     ],
+     "recent_messages_7d": 40,
+     "missed_at": "1"
+    },
+    "warning": null
+   },
+   {
+    "report": {
+     "phones": "none",
+     "recent_messages_7d": 40,
+     "missed_at": true
+    },
+    "warning": null
+   }
+  ]
  }
 }

@@ -561,6 +561,70 @@ fn problem(text: impl Into<SharedString>, look: Look) -> Div {
         .child(text[at + phrase.len()..].to_owned())
 }
 
+/// The phone has stopped sending texts to pSMS: what happened, how to fix it, and a button
+/// that puts the warning away for a day. It sits over every tab.
+fn phone_warning(warning: crate::backend::PhoneWarning, look: Look) -> Div {
+    let amber: Hsla = rgba(0xe2a1_0038).into();
+    div()
+        .flex_none()
+        .mx(px(14.))
+        .mt(px(4.))
+        .mb(px(2.))
+        .px(px(14.))
+        .py(px(10.))
+        .flex()
+        .items_start()
+        .gap(px(10.))
+        .rounded(px(8.))
+        .bg(amber)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(warning.title))
+                .child(div().text_size(px(12.)).child(warning.detail))
+                .child(
+                    div()
+                        .id("phone-warning-guide")
+                        .flex()
+                        .items_center()
+                        .gap(px(3.))
+                        .text_size(px(12.))
+                        .underline()
+                        .cursor_pointer()
+                        .child("How to fix")
+                        .child(
+                            svg()
+                                .path("icons/external-link.svg")
+                                .size(px(12.))
+                                .text_color(look.ink),
+                        )
+                        .on_click(|_, _, cx| cx.open_url(pautofill_core::health::GUIDE)),
+                ),
+        )
+        .child(
+            div()
+                .id("phone-warning-close")
+                .flex_none()
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(move |style| style.bg(look.hover))
+                .child(svg().path("icons/x.svg").size(px(12.)).text_color(look.ink))
+                .on_click(|_, _, cx| {
+                    if let Some(backend) = service(cx) {
+                        backend.close_phone_warning();
+                    }
+                }),
+        )
+}
+
 /// One card of a list, as Windows Settings draws them, lit under the pointer. Its actions are in
 /// the "row" group.
 fn row(id: impl Into<ElementId>, look: Look) -> Stateful<Div> {
@@ -2516,6 +2580,11 @@ impl Render for Settings {
         };
         let tabs = [Tab::Codes, Tab::Authenticator, Tab::Settings]
             .map(|tab| self.tab_button(tab, look, cx));
+        let warning = if demo {
+            None
+        } else {
+            service(cx).and_then(|backend| backend.phone_warning())
+        };
         div()
             .id("settings-page")
             .size_full()
@@ -2549,6 +2618,7 @@ impl Render for Settings {
                         }
                     }),
             )
+            .children(warning.map(|warning| phone_warning(warning, look)))
             .child(
                 div()
                     .id("page")

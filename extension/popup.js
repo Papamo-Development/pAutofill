@@ -339,6 +339,21 @@ api.storage.onChanged.addListener((changes,area)=>{
   if(area==="session" && (changes.recentCodes || changes.autofillAccount || changes.pair)) void renderRecent();
 });
 void renderRecent();
+// The phone stopped sending texts to pSMS (health.js): say so above the codes.
+async function showPhoneHealth(){
+  const found=await phoneHealth.current();
+  el("phone-health").hidden=!found;
+  if(!found)return;
+  el("health-title").textContent=found.title;
+  el("health-detail").textContent=found.detail;
+  el("health-guide").href=phoneHealth.guide;
+  el("health-dismiss").onclick=()=>void phoneHealth.dismiss(found.kind);
+}
+api.storage.onChanged.addListener((changes,area)=>{
+  if((area==="session" && (changes.phoneHealth || changes.pair)) || (area==="local" && changes.healthDismissed))void showPhoneHealth().catch(()=>{});
+});
+void showPhoneHealth().catch(()=>{});
+void phoneHealth.refresh().catch(()=>{});
 let refreshingSms=false;
 async function pollSms() {
   if(refreshingSms)return;

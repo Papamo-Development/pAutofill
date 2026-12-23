@@ -13,6 +13,7 @@ mod js;
 
 pub mod bridge;
 pub mod email;
+pub mod health;
 pub mod http;
 pub mod import;
 pub mod otp;

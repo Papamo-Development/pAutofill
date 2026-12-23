@@ -37,6 +37,9 @@ pub struct Picker {
     front: Rc<platform::Front>,
     /// The arrow, where the picker draws it itself instead of in a window of its own.
     arrow: Option<Arrow>,
+    /// Set while the phone has stopped sending texts to pSMS: shown over the list, since the
+    /// text message code being waited for will not come.
+    warning: Option<SharedString>,
 }
 
 /// The groups the picker lists, in order. A group with nothing in it is left out, along with
@@ -89,6 +92,15 @@ pub(super) fn now_ms() -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
         })
+}
+
+/// The phone warning's title, while there is one to show.
+fn phone_warning(cx: &App) -> Option<SharedString> {
+    if std::env::var_os("PAUTOFILL_DEMO").is_some() {
+        return None;
+    }
+    let warning = cx.try_global::<crate::Service>()?.0.phone_warning()?;
+    Some(warning.title.into())
 }
 
 /// Reads the codes for an app from the backend, and when they next need reading.
@@ -767,6 +779,7 @@ fn open(target: Target, cx: &mut App) {
                     context,
                     front,
                     arrow: arrow.filter(|_| WINDOWS),
+                    warning: phone_warning(cx),
                 }
             });
             let focus = view.read(cx).focus.clone();
@@ -1073,6 +1086,7 @@ impl Render for Picker {
         // Codes change as time passes: read them again when the first one runs out.
         if now_ms() >= self.reload_at {
             (self.items, self.reload_at) = load(&self.context, cx);
+            self.warning = phone_warning(cx);
             self.selected = self.selected.min(self.matches().len().saturating_sub(1));
         }
         // The countdown circles sweep smoothly, so the picker redraws every frame while open.
@@ -1231,6 +1245,29 @@ impl Render for Picker {
                         div().text_color(rgba(muted)).child("Type to search")
                     }),
             )
+            // The phone stopped sending texts: say so here, where a code is being waited for.
+            .children(self.warning.clone().map(|title| {
+                div()
+                    .id("phone-warning")
+                    .mx_3()
+                    .px_2()
+                    .py_1()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .rounded(corner)
+                    .bg(rgba(0xe2a1_0038))
+                    .text_xs()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgba(0xe2a1_0055)))
+                    .on_click(cx.listener(|_, _, window, cx| {
+                        cx.open_url(pautofill_core::health::GUIDE);
+                        close(window, cx);
+                    }))
+                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(div().flex_none().underline().child("How to fix"))
+            }))
             // The list runs to the panel's bottom edge, under the bar that floats over it.
             .child(
                 div()

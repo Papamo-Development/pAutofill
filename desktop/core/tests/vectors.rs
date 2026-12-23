@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use pautofill_core::{
     email::{EventKind, Keypair},
-    otp, sms,
+    health, otp, sms,
     totp::{self, TotpError},
     vault::{self, Row, VaultKey},
 };
@@ -237,4 +237,23 @@ fn email_envelopes_open() {
     assert!(other.open(e["lines"][0]["line"].as_str().unwrap()).is_err());
     assert_ne!(other.public_key_b64().unwrap(), e["spki"].as_str().unwrap());
     let _ = EventKind::Other;
+}
+
+#[test]
+fn phone_health_warnings_match() {
+    let f = fixture();
+    let now = f["health"]["now"].as_f64().unwrap();
+    let cases = f["health"]["cases"].as_array().unwrap();
+    assert!(cases.iter().any(|case| case["warning"].is_null()));
+    for case in cases {
+        let found = health::warning(&case["report"], now).map(
+            |w| serde_json::json!({"kind": w.kind.as_str(), "title": w.title, "detail": w.detail}),
+        );
+        assert_eq!(
+            found.unwrap_or(Value::Null),
+            case["warning"],
+            "{}",
+            case["report"]
+        );
+    }
 }

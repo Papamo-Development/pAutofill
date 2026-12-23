@@ -262,6 +262,15 @@ header { padding:12px 14px 2px; border-bottom:0; background:transparent; color:v
 #plus-dismiss:hover { background:#ffffff26; color:#fff; }
 #plus-dismiss .icon { width:15px; height:15px; }
 
+/* The phone stopped sending texts to pSMS: a warning above the codes, closed for a day. */
+.health { position:relative; margin:10px 12px 0; padding:10px 40px 10px 12px; border:1px solid light-dark(#e2b93b,#8a6d1c); border-radius:12px; background:light-dark(#fff6d6,#3a3112); color:light-dark(#4d3b00,#ffe9a6); font-size:12px; }
+.health strong { display:block; font-size:13px; font-weight:600; }
+.health p { margin:3px 0 5px; }
+.health a { color:inherit; font-weight:600; }
+#health-dismiss { position:absolute; top:6px; right:6px; display:grid; place-items:center; width:26px; height:26px; padding:0; border:0; border-radius:50%; background:transparent; color:inherit; cursor:pointer; }
+#health-dismiss:hover { background:#0000001a; }
+#health-dismiss .icon { width:15px; height:15px; }
+
 /* A setting that is on or off: a switch at the end of the row instead of an arrow. */
 .settings-list .switch-row::after { content:none; }
 .switch-row > span:not(.switch) { flex:1; min-width:0; }

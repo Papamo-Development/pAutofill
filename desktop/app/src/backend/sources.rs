@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 use futures_util::StreamExt as _;
 use pautofill_core::{
     email::{self, EmailError, EventKind},
-    otp,
+    health, otp,
     session::{Account, Pair},
     sms::{self, SmsError, SmsEvent},
     totp,
@@ -33,6 +33,7 @@ pub(super) fn start(shared: &Arc<Shared>) {
         return;
     }
     shared.handle.spawn(sms_loop(shared.clone()));
+    shared.handle.spawn(health_loop(shared.clone()));
     shared.handle.spawn(email_loop(shared.clone()));
     shared.handle.spawn(vault_loop(shared.clone()));
 }
@@ -109,6 +110,59 @@ async fn supervise<T, F, Fut>(
                 backoff = MIN_BACKOFF;
             }
         }
+    }
+}
+
+// ---- Phone health ----
+
+/// Asks pSMS whether the phone is still sending texts: when an inbox connects or changes, and
+/// every ten minutes after. The warning it gives shows in the picker and in Settings.
+async fn health_loop(shared: Arc<Shared>) {
+    let mut changes = shared.sms_watch.subscribe();
+    loop {
+        changes.borrow_and_update();
+        let pair = shared.with(|s| s.login.pair.clone());
+        let found = match &pair {
+            None => Some(None),
+            Some(pair) => phone_health(&shared, pair).await,
+        };
+        // An unreachable server keeps the last answer.
+        if let Some(found) = found {
+            let same = shared.with(|s| {
+                // The inbox changed while asking: the next turn asks about the new one.
+                if s.login.pair.as_ref().map(|p| &p.token) != pair.as_ref().map(|p| &p.token) {
+                    return true;
+                }
+                let same = s.phone_health == found;
+                s.phone_health = found;
+                same
+            });
+            if !same {
+                shared.changed();
+            }
+        }
+        tokio::select! {
+            () = tokio::time::sleep(health::FRESH) => {}
+            update = changes.changed() => {
+                if update.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// The warning for `pair`'s inbox, `Some(None)` when the phone is fine or the server is too
+/// old to say, and `None` when it could not be asked.
+async fn phone_health(shared: &Shared, pair: &Pair) -> Option<Option<health::Warning>> {
+    match health::report(&shared.client, &pair.server, &pair.token).await {
+        Ok(report) => {
+            #[allow(clippy::cast_precision_loss)]
+            let now = now_ms() as f64 / 1000.0;
+            Some(health::warning(&report, now))
+        }
+        Err(SmsError::Status(status)) if status < 500 => Some(None),
+        Err(_) => None,
     }
 }
 

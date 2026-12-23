@@ -26,7 +26,7 @@ use std::{
 
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use pautofill_core::{
-    bridge as protocol,
+    bridge as protocol, health,
     session::{Account, HOSTED_SMS_SERVER, Pair},
     totp,
     vault::Row,
@@ -190,6 +190,14 @@ pub struct RequestInfo {
     pub age: Duration,
 }
 
+/// The phone has stopped sending texts to pSMS, so text message codes are not arriving.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhoneWarning {
+    pub title: String,
+    /// What it means and how to turn the automation back on.
+    pub detail: String,
+}
+
 /// The latest problem per area, for Settings. `None` when the area is fine.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Errors {
@@ -239,6 +247,8 @@ pub struct Snapshot {
     pub bridge_port: Option<u16>,
     pub counts: Counts,
     pub errors: Errors,
+    /// Set while the phone looks stopped and the warning has not been closed.
+    pub phone_warning: Option<PhoneWarning>,
     /// True while pAutofill is locked. Settings then shows only the lock screen.
     pub locked: bool,
     /// True while a password is being checked.
@@ -276,6 +286,10 @@ pub struct Settings {
     /// The Papamo username last signed in with, to fill in the sign-in page.
     #[serde(default)]
     pub last_username: Option<String>,
+    /// The phone warning that was last closed (`health::Kind::as_str`) and when, in
+    /// milliseconds since the Unix epoch. It stays away for a day.
+    #[serde(default)]
+    pub phone_warning_closed: Option<(String, i64)>,
 }
 
 const fn yes() -> bool {
@@ -294,6 +308,7 @@ impl Default for Settings {
             menu_bar: true,
             quick_unlock: false,
             last_username: None,
+            phone_warning_closed: None,
         }
     }
 }
@@ -568,6 +583,7 @@ impl Shared {
                 s.sms_codes.clear();
                 s.sms_live = false;
                 s.errors.sms = None;
+                s.phone_health = None;
             }
             if account_changed {
                 s.email_codes.clear();
@@ -844,6 +860,7 @@ impl Backend {
                 requests,
                 bridge_port: s.bridge_port,
                 errors: s.errors.clone(),
+                phone_warning: phone_warning(s, now),
                 locked: s.locked,
                 unlocking: s.unlocking,
                 unlock_with: lock::unlock_with(s),
@@ -862,6 +879,27 @@ impl Backend {
                 picker::build(s, context, now_ms)
             }
         })
+    }
+
+    /// The phone warning to show now, if any. Nothing while locked.
+    pub fn phone_warning(&self) -> Option<PhoneWarning> {
+        let now = now_ms();
+        self.shared.with(|s| phone_warning(s, now))
+    }
+
+    /// Closes the phone warning that is showing. It stays away for a day, unless a different
+    /// one takes its place.
+    pub fn close_phone_warning(&self) {
+        let now = now_ms();
+        let closed = self.shared.with(|s| {
+            let kind = s.phone_health.as_ref()?.kind.as_str().to_owned();
+            s.settings.phone_warning_closed = Some((kind, now));
+            Some(())
+        });
+        if closed.is_some() {
+            self.shared.save(&[Item::Settings]);
+            self.shared.changed();
+        }
     }
 
     /// Whether pAutofill is locked.
@@ -1314,6 +1352,34 @@ impl Backend {
     }
 }
 
+/// The phone warning to show: the one the last report gave, unless pAutofill is locked, no
+/// inbox is connected or the warning was closed within the day.
+fn phone_warning(s: &State, now: i64) -> Option<PhoneWarning> {
+    let found = s.phone_health.as_ref()?;
+    if s.locked || s.login.pair.is_none() {
+        return None;
+    }
+    let ms = |at: i64| u64::try_from(at).unwrap_or(0);
+    let closed = s
+        .settings
+        .phone_warning_closed
+        .as_ref()
+        .and_then(|(kind, at)| {
+            let kind = [
+                health::Kind::Missed,
+                health::Kind::Checkin,
+                health::Kind::Quiet,
+            ]
+            .into_iter()
+            .find(|k| k.as_str() == kind)?;
+            Some((kind, ms(*at)))
+        });
+    health::visible(found.kind, closed, ms(now)).then(|| PhoneWarning {
+        title: found.title.clone(),
+        detail: found.detail.clone(),
+    })
+}
+
 /// Takes in a fresh sign-in. A pairing for the same account and server keeps its archive key
 /// with the new session; anything else waits for the recovery words.
 fn apply_grant(shared: &Arc<Shared>, grant: &login::Grant) {
@@ -1442,6 +1508,43 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_warning_shows_until_closed_locked_or_disconnected() {
+        let (app, _) = backend(|_| {});
+        let stopped = |kind| health::Warning {
+            kind,
+            title: "Your iPhone stopped sending texts".into(),
+            detail: "Turn the automation back on.".into(),
+        };
+        // No inbox is connected, so there is nothing to warn about.
+        app.shared()
+            .test_with(|s| s.phone_health = Some(stopped(health::Kind::Checkin)));
+        assert_eq!(app.phone_warning(), None);
+        app.connect_self_hosted("https://sms.example/v1", &"b".repeat(64), &"k".repeat(32))
+            .unwrap();
+        // Connecting an inbox forgets what was known of the last one.
+        assert_eq!(app.phone_warning(), None);
+        app.shared()
+            .test_with(|s| s.phone_health = Some(stopped(health::Kind::Checkin)));
+        let shown = app.snapshot().phone_warning.unwrap();
+        assert_eq!(shown.title, "Your iPhone stopped sending texts");
+        app.shared().test_with(|s| s.locked = true);
+        assert_eq!(app.phone_warning(), None);
+        app.shared().test_with(|s| s.locked = false);
+        // Closed, it stays away for a day, unless a different warning takes its place.
+        app.close_phone_warning();
+        assert_eq!(app.snapshot().phone_warning, None);
+        app.shared()
+            .test_with(|s| s.phone_health = Some(stopped(health::Kind::Missed)));
+        assert!(app.phone_warning().is_some());
+        app.shared().test_with(|s| {
+            s.phone_health = Some(stopped(health::Kind::Checkin));
+            let closed = s.settings.phone_warning_closed.as_mut().unwrap();
+            closed.1 -= 24 * 3_600_000;
+        });
+        assert!(app.phone_warning().is_some());
+    }
+
+    #[test]
     fn storage_round_trip_through_a_new_backend() {
         let (app, store) = backend(|_| {});
         let id = app.add_entry(KEY, Some("Bank:ana@example.com")).unwrap();
@@ -1496,6 +1599,7 @@ mod tests {
                 menu_bar: false,
                 quick_unlock: true,
                 last_username: None,
+                phone_warning_closed: None,
             }
         );
         assert_eq!(again.codes("net.example.app", now_ms()).recent.len(), 1);

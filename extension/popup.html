@@ -11,7 +11,12 @@
     <a class="guide" href="https://www.papamo.dev/docs/autofill/setup" target="_blank" rel="noreferrer">Guide <svg class="icon" aria-hidden="true"><use href="popup-icons.svg#external-link"></use></svg></a>
   </header>
 
-  <main><div id="codes-pane" role="tabpanel" aria-labelledby="tab-codes">    <section class="panel" id="recent-panel" aria-labelledby="recent-title">
+  <main><div id="codes-pane" role="tabpanel" aria-labelledby="tab-codes">
+    <div class="health" id="phone-health" role="status" hidden>
+      <div><strong id="health-title"></strong><p id="health-detail"></p><a id="health-guide" target="_blank" rel="noreferrer">How to fix ↗</a></div>
+      <button type="button" id="health-dismiss" aria-label="Hide for a day" title="Hide for a day"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#x"></use></svg></button>
+    </div>
+    <section class="panel" id="recent-panel" aria-labelledby="recent-title">
       <label class="code-search"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#search"></use></svg><input id="search-codes" type="search" aria-label="Search codes" placeholder="Search codes"></label>
       <div class="recent-heading"><h2 id="recent-title">Recent codes</h2><button id="clear-recent" type="button" disabled>Clear</button></div>
       <p id="recent-empty">New codes will appear here.</p>
@@ -96,6 +101,6 @@
     <button role="tab" id="tab-auth" aria-controls="auth-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#shield-check"></use></svg>Authenticator</button>
     <button role="tab" id="tab-settings" aria-controls="settings-pane" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#settings"></use></svg>Settings</button>
   </nav>
-  <script src="recent.js"></script><script src="match.js"></script><script src="jsQR.js"></script><script src="totp.js"></script><script src="usage.js"></script><script src="fflate.js"></script><script src="import-totp.js"></script><script src="actions.js"></script><script src="lock.js"></script><script src="popup.js"></script>
+  <script src="recent.js"></script><script src="match.js"></script><script src="jsQR.js"></script><script src="totp.js"></script><script src="usage.js"></script><script src="fflate.js"></script><script src="import-totp.js"></script><script src="actions.js"></script><script src="lock.js"></script><script src="health.js"></script><script src="popup.js"></script>
 </body>
 </html>
