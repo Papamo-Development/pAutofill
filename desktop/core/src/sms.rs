@@ -1,15 +1,18 @@
 //! pVault codes: the recent sealed messages, the arrival event stream and the archive sealing,
 //! as `extension/background.js` uses them.
 //!
-//! A message is sealed with AES-GCM under the archive key's raw ASCII bytes (32 characters, not
-//! hex-decoded) and sent as `base64(nonce12 || ciphertext || tag)`; the plaintext is JSON with
+//! A message is sealed with AES-GCM under the archive key (a 12-word kit's as its 32 raw ASCII
+//! characters, a 24-word kit's decoded from its 64 hex digits) and sent as `base64(nonce12 || ciphertext || tag)`; the plaintext is JSON with
 //! `sender` and `body`.
 
 use std::{fmt, time::Duration};
 
 use futures_util::{Stream, StreamExt as _};
+use hmac::{Hmac, KeyInit, Mac as _};
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::Sha256;
+use zeroize::Zeroizing;
 
 use crate::{crypto, http, js, sse};
 
@@ -88,11 +91,41 @@ pub enum SmsEvent {
     Arrival,
 }
 
-/// Opens a sealed message with the 32-character archive key.
+/// The messages key pVault derives from a 24-word kit's entropy.
+pub fn shared_kit_key(entropy: &[u8]) -> Zeroizing<[u8; 32]> {
+    let mut mac =
+        <Hmac<Sha256> as KeyInit>::new_from_slice(entropy).expect("HMAC takes keys of any length");
+    mac.update(b"pSMS archive encryption v2");
+    Zeroizing::new(mac.finalize().into_bytes().into())
+}
+
+/// The AES key an archive key stands for: a 24-word kit's 64 hex digits are the bytes themselves,
+/// an older key is used as its 32 characters.
+fn message_key(key: &str) -> Zeroizing<Vec<u8>> {
+    let digits = key.as_bytes();
+    if digits.len() == 64
+        && digits
+            .iter()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        let value = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
+        return Zeroizing::new(
+            digits
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| value(p[0]) << 4 | value(p[1]))
+                .collect(),
+        );
+    }
+    Zeroizing::new(digits.to_vec())
+}
+
+/// Opens a sealed message with the archive key.
 pub fn open(key: &str, body_b64: &str) -> Result<Message, SmsError> {
     let bytes = js::atob(body_b64).ok_or(SmsError::Locked)?;
     let (nonce, sealed) = crypto::split(&bytes).ok_or(SmsError::Locked)?;
-    let clear = crypto::open(key.as_bytes(), nonce, sealed).ok_or(SmsError::Locked)?;
+    let clear = crypto::open(&message_key(key), nonce, sealed).ok_or(SmsError::Locked)?;
     serde_json::from_str(&js::text_decode(&clear)).map_err(|_| SmsError::Locked)
 }
 

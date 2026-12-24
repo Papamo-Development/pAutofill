@@ -19,7 +19,14 @@ async function route(){
     const id=await pautofillLock.who();
     el("unlock-password").placeholder=id?"Password for "+id.username:"Password";
     el("unlock-password").focus();
-  }else el("words").focus();
+  }else{
+    const {recoveryError}=await api.storage.session.get("recoveryError");
+    if(recoveryError){
+      el("recovery-error").textContent=recoveryError;
+      await api.storage.session.remove("recoveryError");
+    }
+    el("words").focus();
+  }
 }
 // Runs a form's action with its button busy, and shows what went wrong under the fields.
 function act(form,button,error,action){
@@ -53,6 +60,7 @@ act(forms.recovery,"recovery-button","recovery-error",async()=>{
 // Firefox closes its toolbar popup when a file chooser opens, taking the chooser with it, so
 // there the kit is chosen on a page of its own in a tab (kit.html).
 const inPopup=()=>api.extension?.getViews?.({type:"popup"})?.includes(window) ?? !location.search;
+if(!inPopup())document.body.classList.add("own-page");
 const firefox=typeof api.runtime.getBrowserInfo==="function";
 el("kit").onclick=async()=>{
   if(firefox && inPopup()){

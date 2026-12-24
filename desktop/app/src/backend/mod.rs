@@ -451,8 +451,8 @@ pub(crate) fn valid_server(value: &str) -> bool {
 pub(crate) fn valid_pair(pair: &Pair) -> bool {
     pair.token.len() == 64
         && pair.token.bytes().all(|b| b.is_ascii_hexdigit())
-        && pair.key.chars().count() == 32
-        && !pair.key.chars().any(char::is_whitespace)
+        && (is_lower_hex(&pair.key, 64)
+            || pair.key.chars().count() == 32 && !pair.key.chars().any(char::is_whitespace))
         && valid_server(&pair.server)
         && (pair.server != HOSTED_SMS_SERVER
             || pair.subject.as_deref().is_some_and(|s| !s.is_empty()))
@@ -1194,7 +1194,7 @@ impl Backend {
         }
     }
 
-    /// Unlocks the pVault archive with the 12 recovery words (or the 32-character key).
+    /// Unlocks the pVault archive with the 12 or 24 recovery words (or the original key).
     pub fn unlock_with_words(&self, words: &str) -> Result<(), String> {
         let key = recovery::key_from_words(words)?;
         self.unlock_with_key(&key)
@@ -1228,11 +1228,11 @@ impl Backend {
     }
 
     /// Connects a self-hosted pVault: its server address, the 64-hex browser token, and the
-    /// 12-word recovery phrase or the 32-character original key, as the extension's popup takes
+    /// recovery phrase or the original key, as the extension's popup takes
     /// them.
     pub fn connect_self_hosted(&self, server: &str, token: &str, key: &str) -> Result<(), String> {
         let key = recovery::key_from_words(key.trim())
-            .map_err(|_| "Enter your 12-word backup or original key.".to_owned())?;
+            .map_err(|_| "Enter your recovery words or original key.".to_owned())?;
         let pair = Pair {
             key: key.as_str().to_owned(),
             token: token.trim().to_ascii_lowercase(),

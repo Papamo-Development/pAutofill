@@ -110,23 +110,35 @@
     await api.storage.session.set({locked:false, lastUsed:Date.now()});
   }
 
-  /** The 32-character archive key from the 12 recovery words or the original key; null if wrong. */
+  /** The archive key from the recovery words or the original key; null if wrong. 12 words give the
+   *  32 hex digits of their entropy, 24 words the 64 digits pVault derives for messages. */
   async function recoveryKey(input) {
     const value = input.trim();
-    if (value.length === 32 && !/\s/.test(value)) return value;
+    if ((value.length === 32 && !/\s/.test(value)) || /^[0-9a-f]{64}$/.test(value)) return value;
     // Anything but letters separates words, so the numbered list copied from a kit
     // ("01view02rocket…") reads as well as words typed with spaces.
     const words = value.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    if (words.length !== 12) return null;
+    if (words.length !== 12 && words.length !== 24) return null;
     const list = await (await fetch(api.runtime.getURL("english.json"))).json();
     const indexes = words.map(word => list.indexOf(word));
     if (indexes.includes(-1)) return null;
     const bits = indexes.map(i => i.toString(2).padStart(11,"0")).join("");
-    const entropy = Uint8Array.from(bits.slice(0,128).match(/.{8}/g), b => parseInt(b,2));
+    // One checksum bit follows every 32 bits of entropy.
+    const size = words.length * 32 / 3, check = size / 32;
+    const entropy = Uint8Array.from(bits.slice(0,size).match(/.{8}/g), b => parseInt(b,2));
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", entropy));
-    if (parseInt(bits.slice(128),2) !== (digest[0] >> 4)) return null;
-    return Array.from(entropy, b => b.toString(16).padStart(2,"0")).join("");
+    if (parseInt(bits.slice(size),2) !== (digest[0] >> (8 - check))) return null;
+    const hex = data => Array.from(data, b => b.toString(16).padStart(2,"0")).join("");
+    if (words.length === 12) return hex(entropy);
+    const root = await crypto.subtle.importKey("raw", entropy, {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+    return hex(new Uint8Array(await crypto.subtle.sign("HMAC", root, new TextEncoder().encode("pSMS archive encryption v2"))));
   }
+
+  /** Imports an archive key to open text messages: a 24-word kit's 64 digits are the bytes
+   *  themselves, an older key is used as its 32 characters. */
+  const messageKey = key => crypto.subtle.importKey("raw",
+    /^[0-9a-f]{64}$/.test(key) ? Uint8Array.from(key.match(/../g), b => parseInt(b,16)) : new TextEncoder().encode(key),
+    "AES-GCM", false, ["decrypt"]);
 
   // The recovery kit PDF, as desktop/app/src/backend/recovery.rs reads it. Kits from the pVault
   // app draw uncompressed "01    word" lines; kits from the hosted inbox draw each number and
@@ -199,14 +211,16 @@
       if (pdf[body] === "\n") body++;
       const stop = pdf.indexOf("endstream", body);
       if (stop < 0) break;
-      let last = stop;
-      while (last > body && (pdf[last - 1] === "\n" || pdf[last - 1] === "\r")) last--;
-      const inflated = await inflate(bytes.slice(body, last));
-      if (inflated) contents.push(inflated);
+      // The line break before "endstream" isn't data, but the data itself can end in one too.
+      for (let last = stop;; last--) {
+        const inflated = await inflate(bytes.slice(body, last));
+        if (inflated) contents.push(inflated);
+        if (inflated || last <= body || !/[\r\n]/.test(pdf[last - 1])) break;
+      }
     }
     const texts = contents.flatMap(drawnText);
-    const number = s => /^\d\d$/.test(s) && +s >= 1 && +s <= 12 ? +s : 0;
-    const words = new Array(12).fill(null);
+    const number = s => /^\d\d$/.test(s) && +s >= 1 && +s <= 24 ? +s : 0;
+    const words = new Array(24).fill(null);
     texts.forEach((text, i) => {
       const parts = text.split(/\s+/).filter(Boolean);
       const n = number(parts[0] ?? "");
@@ -214,7 +228,8 @@
       if (parts.length === 2) words[n - 1] = parts[1].toLowerCase();
       else if (parts.length === 1 && /^[a-z]+$/.test(texts[i + 1] ?? "")) words[n - 1] = texts[i + 1];
     });
-    if (words.every(Boolean)) return recoveryKey(words.join(" "));
+    const kit = words.slice(12).some(Boolean) ? words : words.slice(0, 12);
+    if (kit.every(Boolean)) return recoveryKey(kit.join(" "));
     const key = texts.find(t => t.length === 32 && !t.includes(" ") && /^[\x21-\x7e]+$/.test(t));
     return key ?? null;
   }
@@ -225,7 +240,7 @@
     username = username.trim();
     if (!username || !password) throw Error("Enter your username and password.");
     const key = words?.trim() ? await recoveryKey(words) : null;
-    if (words?.trim() && !key) throw Error("Check your 12 recovery words.");
+    if (words?.trim() && !key) throw Error("Check your recovery words.");
     const grant = await call("sign-in", {username, password});
     const hex = value => /^[0-9a-f]{64}$/.test(value ?? "");
     if (grant.version !== 1 || !grant.subject || !grant.username || !hex(grant.autofill?.token) || !hex(grant.sms?.token)
@@ -248,18 +263,64 @@
     return autofillAccount;
   }
 
+  // A 24-word kit made for an account that already had a 12-word one doesn't open its messages here:
+  // the older key is kept inside the password vault, which only pVault on the web reads.
+  const wrongKey = key => key.length === 64
+    ? "This kit doesn't open your text messages. Try your older 12-word kit."
+    : "These recovery words do not open this account's messages. Use the account's own recovery kit.";
+
+  /** Whether a key opens the account's recent text messages; null when there are none to try, or
+   *  they can't be reached. */
+  async function opensMessages(key, {server, token}) {
+    try {
+      const response = await fetch(server + "/otp/recent", {headers:{Authorization:"Bearer " + token}, redirect:"error",
+        cache:"no-store", credentials:"omit", signal:AbortSignal.timeout(5000)});
+      const rows = response.ok ? await response.json() : [];
+      if (!rows.length) return null;
+      const cipher = await messageKey(key);
+      for (const row of rows) {
+        try {
+          const sealed = bytes(row.body);
+          await crypto.subtle.decrypt({name:"AES-GCM", iv:sealed.slice(0,12)}, cipher, sealed.slice(12));
+          return true;
+        } catch { /* Sealed with another key. */ }
+      }
+      return false;
+    } catch { return null; }
+  }
+
+  /** Settles a key that could not be tried when it was entered, once messages arrive: kept if it
+   *  opened one, otherwise forgotten, which asks for the recovery kit again. */
+  async function settleKey(token, opened) {
+    const {pair, autofillAccount:a} = await api.storage.session.get(["pair","autofillAccount"]);
+    if (!pair?.unverified || pair.token !== token || !a) return;
+    if (opened) {
+      const {unverified, ...sure} = pair;
+      await api.storage.session.set({pair:sure});
+      return rekeep({autofillAccount:a, pair:sure});
+    }
+    const smsGrant = {server:pair.server, token:pair.token};
+    await api.storage.session.set({smsGrant, recoveryError:wrongKey(pair.key)});
+    await api.storage.session.remove("pair");
+    await rekeep({autofillAccount:a, smsGrant});
+  }
+
   /** Unlocks text messages with the recovery words, or the bytes of the recovery kit PDF, after
    *  signing in. Throws an Error with the
    *  message to show. */
   async function addKey(words) {
     const key = typeof words === "string" ? await recoveryKey(words) : await kitKey(words);
-    if (!key) throw Error(typeof words === "string" ? "Check your 12 recovery words." : "This file doesn't look like a pVault recovery kit.");
+    if (!key) throw Error(typeof words === "string" ? "Check your recovery words." : "This file doesn't look like a pVault recovery kit.");
     const {autofillAccount:a, smsGrant} = await api.storage.session.get(["autofillAccount","smsGrant"]);
     if (!a || !smsGrant) throw Error("Sign in again.");
-    const pair = {personalKit:true, key, token:smsGrant.token, server:smsGrant.server, subject:a.subject, username:a.username};
+    const opens = await opensMessages(key, smsGrant);
+    if (opens === false) throw Error(wrongKey(key));
+    // Nothing to try the key on yet: the first messages to arrive decide (see rejectKey).
+    const pair = {personalKit:true, key, token:smsGrant.token, server:smsGrant.server, subject:a.subject, username:a.username,
+      ...(opens ? {} : {unverified:true})};
     await api.storage.local.set({server:smsGrant.server});
     await api.storage.session.set({pair});
-    await api.storage.session.remove("smsGrant");
+    await api.storage.session.remove(["smsGrant","recoveryError"]);
     await rekeep({autofillAccount:a, pair});
   }
 
@@ -278,9 +339,9 @@
   /** Signing out forgets the kept login too. */
   async function forget() {
     await api.storage.local.remove("kept");
-    await api.storage.session.remove(["autofillAccount","pair","signin","recentCodes","smsGrant","keepKey","recoverySkipped"]);
+    await api.storage.session.remove(["autofillAccount","pair","signin","recentCodes","smsGrant","keepKey","recoverySkipped","recoveryError"]);
     await api.storage.session.set({locked:false});
   }
 
-  globalThis.pautofillLock = {IDLE, isLocked, lockNow, touch, unlock, signIn, addKey, page, who, recoveryKey, kitKey, forget};
+  globalThis.pautofillLock = {IDLE, isLocked, lockNow, touch, unlock, signIn, addKey, page, who, recoveryKey, kitKey, messageKey, settleKey, forget};
 })();

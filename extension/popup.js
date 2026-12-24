@@ -120,7 +120,7 @@ el("connect").onclick=async()=>{
     if(u.username||u.password||u.search||u.hash||!(u.protocol==="https:" || (u.protocol==="http:" && u.hostname==="127.0.0.1")))throw Error();
     if(!await api.permissions.request({origins:[u.protocol+"//"+u.hostname+"/*"]}))return;
     const key=await customKey(el("key").value),token=el("token").value.trim();
-    if(!key || !/^[a-f\d]{64}$/i.test(token)){status("Enter your 12-word backup or original key and a browser autofill token.");return}
+    if(!key || !/^[a-f\d]{64}$/i.test(token)){status("Enter your recovery words or original key and a browser autofill token.");return}
     const server=u.href.replace(/\/+$/,"");
     const r=await fetch(server+"/otp/recent",{headers:{Authorization:"Bearer "+token},redirect:"error",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(5000)});
     if(!r.ok){status("Connection denied. Check the server and the Browser autofill token.");return}
@@ -186,12 +186,14 @@ async function refreshSmsHistory() {
     credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(4000)});
   if (!response.ok) throw Error();
   const owner=await smsHistoryOwner(pair);
-  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pair.key),"AES-GCM",false,["decrypt"]);
-  const rows=[];
-  for (const row of await response.json()) {
+  const key=await pautofillLock.messageKey(pair.key);
+  const rows=[], sealed=await response.json();
+  let opened=false;
+  for (const row of sealed) {
     try {
       const bytes=Uint8Array.from(atob(row.body),c=>c.charCodeAt(0));
       const plaintext=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},key,bytes.slice(12));
+      opened=true;
       const message=JSON.parse(new TextDecoder().decode(plaintext));
       const host=/^@([a-z\d.-]+) #\d{4,8}$/i.exec(message.body.trimEnd().split(/\r?\n/).pop())?.[1]??"";
       const item=extractSuggestion(message,host,row.archived_at,Date.now(),true,recentCodes.retention);
@@ -199,6 +201,7 @@ async function refreshSmsHistory() {
     } catch { /* Ignore records encrypted with another inbox key. */ }
   }
   if ((await api.storage.session.get("pair")).pair?.token===pair.token) await recentCodes.add(rows);
+  if (pair.unverified && sealed.length) await pautofillLock.settleKey(pair.token,opened);
 }
 
 function popupIcon(name) {

@@ -286,7 +286,7 @@ async fn fetch_recent(shared: &Arc<Shared>, pair: &Pair) -> Result<(), Failure> 
     }
     if wrong_key {
         forget_wrong_key(shared, &pair.key);
-        return Err(Failure::Stop(WRONG_KEY.to_owned()));
+        return Err(Failure::Stop(wrong_key_message(&pair.key).to_owned()));
     }
     if fresh > 0 {
         shared.emit(&Event::Code {
@@ -300,6 +300,19 @@ async fn fetch_recent(shared: &Arc<Shared>, pair: &Pair) -> Result<(), Failure> 
 const WRONG_KEY: &str =
     "These recovery words do not open this account's messages. Use the account's own recovery kit.";
 
+/// A 24-word kit made for an account that already had a 12-word one doesn't open its messages here:
+/// the older key is kept inside the password vault, which only pVault on the web reads.
+const WRONG_LONG_KIT: &str =
+    "This kit doesn't open your text messages. Try your older 12-word kit.";
+
+fn wrong_key_message(key: &str) -> &'static str {
+    if key.len() == 64 {
+        WRONG_LONG_KIT
+    } else {
+        WRONG_KEY
+    }
+}
+
 /// Drops a key that was just entered and turned out not to open anything.
 fn forget_wrong_key(shared: &Shared, key: &str) {
     shared.change_login(|s| {
@@ -308,7 +321,7 @@ fn forget_wrong_key(shared: &Shared, key: &str) {
             s.login.unverified_key = false;
         }
     });
-    shared.set_error(|e| &mut e.sms, Some(WRONG_KEY.to_owned()));
+    shared.set_error(|e| &mut e.sms, Some(wrong_key_message(key).to_owned()));
 }
 
 // ---- Email ----

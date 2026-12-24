@@ -23,7 +23,7 @@ async function smsSuggestion(sender) {
   const {site, server, pair, unbound} = allowed;
   const response = await fetch(server+"/otp/recent",{headers:{Authorization:"Bearer "+pair.token},redirect:"error",cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(4000)});
   if (!response.ok) return null;
-  const key = await crypto.subtle.importKey("raw",new TextEncoder().encode(pair.key),"AES-GCM",false,["decrypt"]);
+  const key = await pautofillLock.messageKey(pair.key);
   // A site-tagged code always wins. Otherwise use the newest untagged code, if the site allows them.
   let best = null;
   for (const row of await response.json()) {
@@ -204,7 +204,7 @@ api.tabs.onUpdated.addListener(async (id, change, tab) => {
     },args:[signin.expires]});
     const result=response?.result;
     const pending=(await api.storage.session.get("signin")).signin;
-    if(pending?.id!==id || pending.expires!==signin.expires || pending.expires<Date.now() || !/^[0-9a-f]{64}$/.test(result?.token??"") || result?.key?.length!==32)return;
+    if(pending?.id!==id || pending.expires!==signin.expires || pending.expires<Date.now() || !/^[0-9a-f]{64}$/.test(result?.token??"") || ![32,64].includes(result?.key?.length))return;
     if(signin.setupTab && (!signin.subject || String(result.subject)!==signin.subject)){
       await api.storage.session.remove("signin");
       await api.runtime.sendMessage({type:"setup:sms-mismatch"}).catch(()=>{});

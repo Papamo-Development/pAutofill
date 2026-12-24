@@ -1,28 +1,32 @@
-//! The pVault archive key from the 12 recovery words or the recovery kit PDF, ported from
+//! The pVault archive key from the 12 or 24 recovery words or the recovery kit PDF, ported from
 //! `psms/src/recovery.rs` and `psms/src/kit.rs`. Kits from the pVault app draw uncompressed
 //! `01    word` lines; kits from the hosted inbox draw each number and word separately in zlib
-//! streams. Both give the same 32-character key: the hex of the phrase's 16-byte entropy.
+//! streams. 12 words give a 32-character key, the hex of the phrase's 16-byte entropy; 24 words
+//! give 64, the messages key pVault derives from them.
 
 use std::io::Read as _;
 
 use bip39::{Language, Mnemonic};
 use flate2::read::ZlibDecoder;
+use pautofill_core::sms;
 use zeroize::Zeroizing;
 
 /// Shown when the words cannot be read.
 pub const WORDS_INVALID: &str =
-    "Enter the 12 recovery words in order or the original 32-character key.";
+    "Enter the 12 or 24 recovery words in order or the original 32-character key.";
 /// Shown for a phrase of another length.
-pub const WORDS_LENGTH: &str = "This archive uses a 12-word recovery phrase.";
+pub const WORDS_LENGTH: &str = "A recovery phrase has 12 or 24 words.";
 /// Shown when a PDF has no recovery words.
 pub const NOT_A_KIT: &str = "This file doesn't look like a pVault recovery kit.";
 /// Shown when a file cannot be read.
 pub const UNREADABLE: &str = "The file could not be opened.";
 
-/// The archive key from the 12 words, or the 32-character key itself (`key_from_backup`).
+/// The archive key from the 12 or 24 words, or the key itself (`key_from_backup`).
 pub fn key_from_words(value: &str) -> Result<Zeroizing<String>, &'static str> {
     let value = value.trim_end_matches(['\r', '\n']);
-    if value.len() == 32 && value.is_ascii() && !value.contains(char::is_whitespace) {
+    if (value.len() == 32 && value.is_ascii() && !value.contains(char::is_whitespace))
+        || super::is_lower_hex(value, 64)
+    {
         return Ok(Zeroizing::new(value.to_owned()));
     }
     // Anything but letters separates words, so the numbered list copied from a kit
@@ -38,10 +42,11 @@ pub fn key_from_words(value: &str) -> Result<Zeroizing<String>, &'static str> {
     let mnemonic =
         Mnemonic::parse_in(Language::English, phrase.as_str()).map_err(|_| WORDS_INVALID)?;
     let entropy = Zeroizing::new(mnemonic.to_entropy());
-    if entropy.len() != 16 {
-        return Err(WORDS_LENGTH);
+    match entropy.len() {
+        16 => Ok(Zeroizing::new(super::hex(&entropy))),
+        32 => Ok(Zeroizing::new(super::hex(&*sms::shared_kit_key(&entropy)))),
+        _ => Err(WORDS_LENGTH),
     }
-    Ok(Zeroizing::new(super::hex(&entropy)))
 }
 
 /// The archive key from a key file: a recovery kit PDF, or text with the words or the key.
@@ -134,17 +139,22 @@ fn contents(pdf: &[u8]) -> Vec<Vec<u8>> {
             break;
         };
         let mut data = &pdf[body..body + len];
-        while data.last().is_some_and(|b| *b == b'\n' || *b == b'\r') {
-            data = &data[..data.len() - 1];
-        }
-        let mut inflated = Vec::new();
-        // Kits are a few kilobytes; stop a hostile file from inflating without bound.
-        if ZlibDecoder::new(data)
-            .take(4 << 20)
-            .read_to_end(&mut inflated)
-            .is_ok()
-        {
-            out.push(inflated);
+        // The line break before "endstream" isn't data, but the data itself can end in one too.
+        loop {
+            let mut inflated = Vec::new();
+            // Kits are a few kilobytes; stop a hostile file from inflating without bound.
+            if ZlibDecoder::new(data)
+                .take(4 << 20)
+                .read_to_end(&mut inflated)
+                .is_ok()
+            {
+                out.push(inflated);
+                break;
+            }
+            let Some((b'\n' | b'\r', rest)) = data.split_last() else {
+                break;
+            };
+            data = rest;
         }
     }
     out
@@ -152,7 +162,7 @@ fn contents(pdf: &[u8]) -> Vec<Vec<u8>> {
 
 /// The archive key from a recovery kit PDF.
 pub fn key_from_kit(pdf: &[u8]) -> Result<Zeroizing<String>, &'static str> {
-    let mut words: [Option<String>; 12] = Default::default();
+    let mut words: [Option<String>; 24] = Default::default();
     let mut texts = Vec::new();
     for content in contents(pdf) {
         texts.extend(drawn_text(&content));
@@ -160,7 +170,7 @@ pub fn key_from_kit(pdf: &[u8]) -> Result<Zeroizing<String>, &'static str> {
     let number = |s: &str| {
         s.parse::<usize>()
             .ok()
-            .filter(|n| (1..=12).contains(n) && s.len() == 2)
+            .filter(|n| (1..=24).contains(n) && s.len() == 2)
     };
     for (i, text) in texts.iter().enumerate() {
         let mut parts = text.split_whitespace();
@@ -182,7 +192,12 @@ pub fn key_from_kit(pdf: &[u8]) -> Result<Zeroizing<String>, &'static str> {
             _ => {}
         }
     }
-    if words.iter().all(Option::is_some) {
+    let count = if words[12..].iter().any(Option::is_some) {
+        24
+    } else {
+        12
+    };
+    if words[..count].iter().all(Option::is_some) {
         let phrase = Zeroizing::new(words.into_iter().flatten().collect::<Vec<_>>().join(" "));
         return key_from_words(&phrase);
     }
@@ -229,9 +244,13 @@ mod tests {
         assert_eq!(key_from_words(&numbered).unwrap().as_str(), KEY);
         // The original 32-character key is accepted as it is.
         assert_eq!(key_from_words(KEY).unwrap().as_str(), KEY);
-        // 24 words are refused.
-        let long = Mnemonic::from_entropy(&[7; 32]).unwrap().to_string();
-        assert_eq!(key_from_words(&long).unwrap_err(), WORDS_LENGTH);
+        // 24 words give pVault's messages key, checked in the extension's tests too.
+        let long = format!("{}art", "abandon ".repeat(23));
+        let key = "f4055d9254c9477ea1473c7195d099ecaa87978052bc29af095374782abc5300";
+        assert_eq!(key_from_words(&long).unwrap().as_str(), key);
+        assert_eq!(key_from_words(key).unwrap().as_str(), key);
+        let other = Mnemonic::from_entropy(&[7; 20]).unwrap().to_string();
+        assert_eq!(key_from_words(&other).unwrap_err(), WORDS_LENGTH);
     }
 
     #[test]

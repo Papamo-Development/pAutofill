@@ -93,13 +93,13 @@ const authVault = (() => {
   async function target(){
     const {pair,autofillAccount:a}=await api.storage.session.get(["pair","autofillAccount"]);
     if(a && a.expires>Date.now()){
-      if(!pair?.personalKit || pair.subject!==a.subject || pair.server!=="https://na.sms.papamo.dev/free/v1" || pair.key?.length!==32)
+      if(!pair?.personalKit || pair.subject!==a.subject || pair.server!=="https://na.sms.papamo.dev/free/v1" || ![32,64].includes(pair.key?.length))
         return "Connect this account’s pSMS inbox and unlock its recovery kit in setup.";
       return {owner:a.subject,salt:a.subject,pairKey:pair.key,url:endpoint,token:a.token,
         same:latest=>latest.autofillAccount?.token===a.token && latest.pair?.key===pair.key && latest.pair?.subject===a.subject,
         plan:limit=>limit===5 || limit===5000, over:authenticator.limitMessage};
     }
-    if(pair?.token && !pair.subject && pair.key?.length===32 && /^https?:\/\//.test(pair.server??""))
+    if(pair?.token && !pair.subject && [32,64].includes(pair.key?.length) && /^https?:\/\//.test(pair.server??""))
       return {owner:"local",salt:selfHostedSalt,pairKey:pair.key,url:selfHostedEndpoint(pair.server),token:pair.token,selfHosted:true,
         same:latest=>!latest.autofillAccount && latest.pair?.token===pair.token && latest.pair?.key===pair.key && latest.pair?.server===pair.server,
         plan:limit=>Number.isSafeInteger(limit) && limit>0,

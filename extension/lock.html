@@ -7,6 +7,8 @@
   <link rel="icon" href="icon.png">
   <style>
     body { min-height:460px; display:flex; flex-direction:column; }
+    /* On a page of its own instead of the toolbar popup: the middle of the window. */
+    body.own-page { min-height:100vh; margin:0 auto; }
     .alone { flex:1; display:flex; flex-direction:column; justify-content:center; gap:10px; padding:28px 24px 16px; }
     .alone .logo { display:block; margin:0 auto 18px; width:88px; height:88px; border-radius:20px; }
     .alone form { display:grid; gap:10px; }
@@ -45,7 +47,7 @@
     </form>
     <form id="recovery" hidden>
       <p class="note">Your recovery kit unlocks the codes texted to you. It is asked once.</p>
-      <input id="words" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Your 12 recovery words" aria-label="Your 12 recovery words" required>
+      <input id="words" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Your 12 or 24 recovery words" aria-label="Your 12 or 24 recovery words" required>
       <p class="error" id="recovery-error" role="alert"></p>
       <button class="primary" id="recovery-button">Continue</button>
       <button type="button" class="outline" id="kit"><svg class="icon" aria-hidden="true"><use href="popup-icons.svg#upload"></use></svg>Choose recovery kit PDF</button>
