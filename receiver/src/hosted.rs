@@ -79,6 +79,8 @@ pub fn routes() -> Router<App> {
         .route("/v1/browser", post(browser))
         .route("/v1/account/exchange", post(exchange))
         .route("/v1/account/session", delete(sign_out))
+        .route("/v1/account/reset", post(reset))
+        .route("/v1/account/reset/mail", post(reset_mail))
         .route("/v1/account/sessions", get(sessions))
         .route("/v1/account/sessions/{id}", delete(revoke))
         .route(
@@ -105,17 +107,21 @@ async fn browser(State(app): State<App>) -> ApiResult {
     )
         .into_response())
 }
-async fn exchange(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
+/// Only the Papamo site holds the account key.
+fn site(app: &Service, h: &HeaderMap) -> Result<(), Error> {
     if app.hosted.key.is_empty()
         || !bool::from(
-            digest(bearer(&h).unwrap_or(""))
+            digest(bearer(h).unwrap_or(""))
                 .as_bytes()
                 .ct_eq(digest(&app.hosted.key).as_bytes()),
         )
     {
         return Err(StatusCode::UNAUTHORIZED.into());
     }
-    let subject = body["subject"]
+    Ok(())
+}
+fn subject(body: &Value) -> Result<&str, Error> {
+    Ok(body["subject"]
         .as_str()
         .filter(|s| {
             !s.is_empty()
@@ -123,7 +129,11 @@ async fn exchange(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>)
                 && s.bytes()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
         })
-        .ok_or(StatusCode::BAD_REQUEST)?;
+        .ok_or(StatusCode::BAD_REQUEST)?)
+}
+async fn exchange(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
+    site(&app, &h)?;
+    let subject = subject(&body)?;
     let mut db = app.db.lock();
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let existing: Option<i64> = tx
@@ -175,6 +185,82 @@ async fn exchange(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>)
     Ok(json_response(
         json!({ "token":token,"expires":expires,"plus":plus,"plus_expires":plus_expires}),
     ))
+}
+/// Clears an account whose recovery key is lost: its synced authenticators, and the apps signed in
+/// with the old key, which would upload them again. Connector addresses don't depend on the key
+/// and stay.
+async fn reset(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
+    site(&app, &h)?;
+    let subject = subject(&body)?;
+    let mut db = app.db.lock();
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    for table in ["authenticator_vaults", "account_sessions"] {
+        tx.execute(
+            &format!(
+                "DELETE FROM {table} WHERE owner=(SELECT owner FROM accounts WHERE subject=?)"
+            ),
+            [subject],
+        )?;
+    }
+    // Written by pVault's kit migration, which creates this table itself.
+    let migrated: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='authenticator_rekeys')",
+        [],
+        |r| r.get(0),
+    )?;
+    if migrated {
+        tx.execute(
+            "DELETE FROM authenticator_rekeys WHERE subject=?",
+            [subject],
+        )?;
+    }
+    tx.commit()?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+/// Emails the link that confirms a reset. The site makes the link; this service has the mail key.
+async fn reset_mail(State(app): State<App>, h: HeaderMap, Json(body): Json<Value>) -> ApiResult {
+    site(&app, &h)?;
+    if app.hosted.resend.is_empty() {
+        return Err(StatusCode::SERVICE_UNAVAILABLE.into());
+    }
+    let recipient = email(&app, &body)?;
+    let token = body["token"]
+        .as_str()
+        .filter(|t| t.len() == 64 && t.bytes().all(|c| c.is_ascii_hexdigit()))
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    {
+        app.hosted.prune();
+        let mut v = app.hosted.verify.lock();
+        if v.sends.len() >= 100 {
+            return Err(StatusCode::TOO_MANY_REQUESTS.into());
+        }
+        v.sends.push(now());
+    }
+    let sent = app
+        .hosted
+        .client
+        .post("https://api.resend.com/emails")
+        .bearer_auth(&app.hosted.resend)
+        .json(&json!({
+            "from": format!("pVault <{SENDER}>"),
+            "to": [recipient],
+            "subject": "Delete everything in your pVault?",
+            "text": reset_text(token),
+        }))
+        .send()
+        .await;
+    if sent.is_ok_and(|r| r.status().is_success()) {
+        return Ok(StatusCode::ACCEPTED.into_response());
+    }
+    Err(StatusCode::SERVICE_UNAVAILABLE.into())
+}
+fn reset_text(token: &str) -> String {
+    format!(
+        "Someone signed in to your Papamo account asked to reset pVault because the recovery key is lost.\n\n\
+         This permanently deletes every password, authenticator, message and contact, and disconnects your phones. Nobody can bring them back.\n\n\
+         Delete everything:\nhttps://www.papamo.dev/vault/reset#{token}\n\n\
+         The link works once, for one hour. If this wasn't you, ignore this email and change your Papamo password. Nothing is deleted unless you open the link and confirm."
+    )
 }
 /// Adds the Plus expiry to databases made before desktop sessions. Rows without one belong to
 /// day-long sessions and end with them.
@@ -615,6 +701,50 @@ mod tests {
             .unwrap();
         assert!(!plus(&app, token));
         assert!(app.owner(&auth(token)).is_ok());
+    }
+    #[tokio::test]
+    async fn a_reset_clears_the_vault_and_keeps_the_inboxes() {
+        let app = service();
+        let session = grant(&app, json!({"subject":"dora"})).await;
+        let other = grant(&app, json!({"subject":"erin"})).await;
+        let (session, other) = (
+            session["token"].as_str().unwrap(),
+            other["token"].as_str().unwrap(),
+        );
+        for token in [session, other] {
+            app.db.lock().execute(
+                "INSERT INTO authenticator_vaults SELECT owner,3,'[]' FROM account_sessions WHERE token_hash=?",
+                [digest(token)],
+            ).unwrap();
+        }
+        add_inbox(
+            State(app.clone()),
+            auth(session),
+            Json(json!({"email":"dora@example.com"})),
+        )
+        .await
+        .ok()
+        .unwrap();
+        let ask = |key: &str| {
+            reset(
+                State(app.clone()),
+                auth(key),
+                Json(json!({"subject":"dora"})),
+            )
+        };
+        // An account's own session is not enough.
+        assert!(ask(session).await.is_err());
+        assert!(ask("account-key").await.is_ok());
+        assert!(app.owner(&auth(session)).is_err());
+        assert!(app.owner(&auth(other)).is_ok());
+        let count = |sql: &str| -> i64 { app.db.lock().query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM authenticator_vaults"), 1);
+        assert_eq!(
+            count("SELECT count(*) FROM aliases WHERE origin='inbox:dora@example.com'"),
+            1
+        );
+        assert!(ask("account-key").await.is_ok());
+        assert!(reset_text("abc").contains("https://www.papamo.dev/vault/reset#abc\n"));
     }
     #[tokio::test]
     async fn sessions_are_listed_and_revocable() {
